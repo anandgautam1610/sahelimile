@@ -1,4 +1,18 @@
-# 🛺 SaheliMile — Safe, Shared Last-Mile Commutes for Women
+# Saheli Mile
+
+Women-only last-mile transit PWA featuring client-side 3-blink Face AI verification, Pan-India Photon/Nominatim place search, interactive pin-drop, and real-road OSRM routing with 50/50 auto fare splitting.  
+Includes a bilingual **EN | हिंदी** driver fare card, crowdsourced Community Auto Ledger, two-stage Safe-Drop Handshake with live WhatsApp Guardian tracking, and 24×7 Safe-Haven lookup.
+
+[![Live Demo](https://img.shields.io/badge/Live_Demo-sahelimile.vercel.app-0D9488?style=for-the-badge&logo=vercel&logoColor=white)](https://sahelimile.vercel.app)
+![Next.js 16](https://img.shields.io/badge/Next.js_16-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)
+![React 19](https://img.shields.io/badge/React_19-149ECA?style=for-the-badge&logo=react&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript_5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS_v4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)
+![Leaflet](https://img.shields.io/badge/Leaflet-199900?style=for-the-badge&logo=leaflet&logoColor=white)
+![OpenStreetMap & OSRM](https://img.shields.io/badge/OSM_%7C_Photon_%7C_OSRM-7EBC6F?style=for-the-badge&logo=openstreetmap&logoColor=white)
+![Face-API Liveness](https://img.shields.io/badge/Face--API_3--Blink_AI-FF6F00?style=for-the-badge&logo=tensorflow&logoColor=white)
+![Offline LocalStorage](https://img.shields.io/badge/Storage-LocalStorage-F97316?style=for-the-badge&logo=html5&logoColor=white)
+![PWA Bilingual](https://img.shields.io/badge/PWA-EN_%7C_हिंदी-5A0FC8?style=for-the-badge&logo=pwa&logoColor=white)
 
 > **Built for TuteDude Buildathon (CityFix Challenge)** | `#TutedudeBuildathon` `#BuildForMyCity`  
 > **Pilot Hub:** Rani Kamalapati Railway Station (Habibganj) & Bhopal Urban Transit Nodes  
