@@ -57,18 +57,20 @@ export default function TrackRidePage() {
 
   // Read synced ride state from localStorage if available
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("sahelimile_active_ride");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        setRideState(parsed);
-        if (parsed.stage === "home-safe") {
-          setIsHomeSafe(true);
+    queueMicrotask(() => {
+      try {
+        const saved = localStorage.getItem("sahelimile_active_ride");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          setRideState(parsed);
+          if (parsed.stage === "home-safe") {
+            setIsHomeSafe(true);
+          }
         }
+      } catch {
+        // Fallback to default pilot ride state
       }
-    } catch {
-      // Fallback to default pilot ride state
-    }
+    });
   }, []);
 
   const handleMarkHomeSafe = () => {

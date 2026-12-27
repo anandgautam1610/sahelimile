@@ -116,7 +116,7 @@ export default async function Image() {
                 color: "#9A3412",
               }}
             >
-              TuteDude Buildathon • CityFix Challenge
+              B.Tech Capstone • Women&apos;s Commute Safety
             </span>
           </div>
         </div>

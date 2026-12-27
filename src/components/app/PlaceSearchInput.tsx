@@ -84,7 +84,9 @@ export default function PlaceSearchInput({
 
   // Sync external value
   useEffect(() => {
-    setQuery(value);
+    queueMicrotask(() => {
+      setQuery(value);
+    });
   }, [value]);
 
   // Click outside listener to dismiss dropdown

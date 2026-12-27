@@ -58,3 +58,43 @@ export async function getOsrmRoute(
     durationSeconds: 720,
   };
 }
+
+/**
+ * Fetches up to 3 driving route alternatives from OSRM (`?alternatives=true`).
+ * Always returns at least 1 route (falling back to Haversine road interpolation if offline).
+ */
+export async function getOsrmRouteAlternatives(
+  start: Coordinates,
+  end: Coordinates
+): Promise<RouteGeometry[]> {
+  try {
+    const url = `https://router.project-osrm.org/route/v1/driving/${start.lng},${start.lat};${end.lng},${end.lat}?overview=full&geometries=geojson&alternatives=true`;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3800);
+
+    const response = await fetch(url, { signal: controller.signal });
+    clearTimeout(timeoutId);
+
+    if (response.ok) {
+      const data = await response.json();
+      if (data.routes && Array.isArray(data.routes) && data.routes.length > 0) {
+        return data.routes.slice(0, 3).map(
+          (r: {
+            geometry: { coordinates: [number, number][] };
+            distance: number;
+            duration: number;
+          }) => ({
+            coordinates: r.geometry.coordinates.map((pt) => [pt[1], pt[0]]),
+            distanceMeters: r.distance,
+            durationSeconds: r.duration,
+          })
+        );
+      }
+    }
+  } catch {
+    // Graceful offline fallback
+  }
+
+  const fallback = await getOsrmRoute(start, end);
+  return [fallback];
+}

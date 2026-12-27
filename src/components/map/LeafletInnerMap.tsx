@@ -3,6 +3,7 @@
 import React, { useEffect, useRef } from "react";
 import L from "leaflet";
 import { Coordinates } from "@/lib/types";
+import { ScoredRouteOption } from "@/lib/db/schema";
 
 export interface LeafletMapProps {
   origin: Coordinates & { label?: string };
@@ -10,6 +11,10 @@ export interface LeafletMapProps {
   matchDestination?: Coordinates & { label?: string };
   routeCoordinates?: [number, number][];
   matchRouteCoordinates?: [number, number][];
+  routeOptions?: ScoredRouteOption[];
+  selectedRouteId?: string;
+  onSelectRoute?: (routeId: string) => void;
+  liveUserPosition?: Coordinates | null;
   overlapPercentage?: number;
   className?: string;
   isPinDropMode?: boolean;
@@ -17,12 +22,22 @@ export interface LeafletMapProps {
   onCenterChange?: (coords: Coordinates) => void;
 }
 
+const ROUTE_TIER_COLORS: Record<"green" | "yellow" | "red", string> = {
+  green: "#16A34A",
+  yellow: "#CA8A04",
+  red: "#DC2626",
+};
+
 export default function LeafletInnerMap({
   origin,
   userDestination,
   matchDestination,
   routeCoordinates,
   matchRouteCoordinates,
+  routeOptions,
+  selectedRouteId,
+  onSelectRoute,
+  liveUserPosition,
   overlapPercentage,
   className = "h-[300px] w-full",
   isPinDropMode = false,
@@ -33,10 +48,15 @@ export default function LeafletInnerMap({
   const mapInstanceRef = useRef<L.Map | null>(null);
   const layersGroupRef = useRef<L.LayerGroup | null>(null);
   const onCenterChangeRef = useRef(onCenterChange);
+  const onSelectRouteRef = useRef(onSelectRoute);
 
   useEffect(() => {
     onCenterChangeRef.current = onCenterChange;
   }, [onCenterChange]);
+
+  useEffect(() => {
+    onSelectRouteRef.current = onSelectRoute;
+  }, [onSelectRoute]);
 
   useEffect(() => {
     if (!mapContainerRef.current) return;
@@ -156,8 +176,56 @@ export default function LeafletInnerMap({
       boundsPoints.push([matchDestination.lat, matchDestination.lng]);
     }
 
-    // Route Polyline (Teal shared corridor)
-    if (routeCoordinates && routeCoordinates.length > 0) {
+    // Render multi-route scored options (Green 80-100, Yellow 50-79, Red 0-49)
+    if (routeOptions && routeOptions.length > 0) {
+      // Draw non-selected routes first, then selected route on top
+      const sortedRoutes = [...routeOptions].sort((a, b) => {
+        if (a.routeId === selectedRouteId) return 1;
+        if (b.routeId === selectedRouteId) return -1;
+        return 0;
+      });
+
+      sortedRoutes.forEach((opt) => {
+        if (!opt.coordinates || opt.coordinates.length === 0) return;
+        const isSelected = opt.routeId === selectedRouteId;
+        const strokeColor = ROUTE_TIER_COLORS[opt.tier] || "#0D9488";
+
+        if (isSelected) {
+          const casing = L.polyline(opt.coordinates, {
+            color: "#FFFFFF",
+            weight: 9,
+            opacity: 0.9,
+            lineCap: "round",
+            lineJoin: "round",
+          });
+          layerGroup.addLayer(casing);
+        }
+
+        const poly = L.polyline(opt.coordinates, {
+          color: strokeColor,
+          weight: isSelected ? 5.5 : 4,
+          opacity: isSelected ? 0.95 : 0.62,
+          dashArray: isSelected ? undefined : "7, 7",
+          lineCap: "round",
+          lineJoin: "round",
+        });
+
+        poly.bindPopup(
+          `<div class="text-xs font-semibold text-slate-800">
+            <div class="font-extrabold">${opt.name}</div>
+            <div class="mt-0.5">Safety Score: <b>${opt.safetyScore}/100</b> (${opt.breakdown.tierLabel})</div>
+          </div>`
+        );
+
+        poly.on("click", () => {
+          onSelectRouteRef.current?.(opt.routeId);
+        });
+
+        layerGroup.addLayer(poly);
+        opt.coordinates.forEach((pt) => boundsPoints.push(pt));
+      });
+    } else if (routeCoordinates && routeCoordinates.length > 0) {
+      // Fallback single Route Polyline (Teal shared corridor)
       const polyline = L.polyline(routeCoordinates, {
         color: "#0D9488",
         weight: 5,
@@ -166,8 +234,6 @@ export default function LeafletInnerMap({
         lineJoin: "round",
       });
       layerGroup.addLayer(polyline);
-
-      // Add route points to bounds
       routeCoordinates.forEach((pt) => boundsPoints.push(pt));
     }
 
@@ -175,13 +241,34 @@ export default function LeafletInnerMap({
     if (matchRouteCoordinates && matchRouteCoordinates.length > 0) {
       const matchPolyline = L.polyline(matchRouteCoordinates, {
         color: "#8B5CF6",
-        weight: 4,
-        dashArray: "6, 8",
-        opacity: 0.8,
+        weight: 3.5,
+        dashArray: "5, 8",
+        opacity: 0.72,
         lineCap: "round",
       });
       layerGroup.addLayer(matchPolyline);
       matchRouteCoordinates.forEach((pt) => boundsPoints.push(pt));
+    }
+
+    // Live User GPS Marker (Active Commute / Demo Simulation)
+    if (liveUserPosition) {
+      const liveIcon = L.divIcon({
+        className: "custom-live-gps-pin",
+        html: `
+          <div style="width: 18px; height: 18px; border-radius: 50%; background: #0284C7; border: 3px solid #FFFFFF; box-shadow: 0 0 0 5px rgba(2, 132, 199, 0.28);"></div>
+        `,
+        iconSize: [18, 18],
+        iconAnchor: [9, 9],
+      });
+      const liveMarker = L.marker([liveUserPosition.lat, liveUserPosition.lng], {
+        icon: liveIcon,
+        zIndexOffset: 900,
+      });
+      liveMarker.bindPopup(
+        `<div class="text-xs font-bold text-sky-900">Live Commuter GPS Position</div>`
+      );
+      layerGroup.addLayer(liveMarker);
+      boundsPoints.push([liveUserPosition.lat, liveUserPosition.lng]);
     }
 
     // Adjust map viewport to fit all points (unless pin drop mode is active)
@@ -206,6 +293,9 @@ export default function LeafletInnerMap({
     matchDestination,
     routeCoordinates,
     matchRouteCoordinates,
+    routeOptions,
+    selectedRouteId,
+    liveUserPosition,
     overlapPercentage,
     isPinDropMode,
   ]);

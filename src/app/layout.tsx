@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import "./globals.css";
 import { LanguageProvider } from "@/context/LanguageContext";
+import ScrollResetOnNavigation from "@/components/ScrollResetOnNavigation";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -22,7 +24,7 @@ export const metadata: Metadata = {
     "shared auto",
     "Bhopal transit",
     "safe commute",
-    "CityFix Buildathon",
+    "B.Tech Capstone Project",
     "women shared mobility",
   ],
   authors: [
@@ -102,6 +104,9 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen bg-[#FFFBEB] text-[#0F172A] antialiased selection:bg-[#0D9488]/20 selection:text-[#0D9488]">
         <LanguageProvider>
+          <Suspense fallback={null}>
+            <ScrollResetOnNavigation />
+          </Suspense>
           {children}
         </LanguageProvider>
       </body>

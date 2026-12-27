@@ -21,14 +21,16 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const [language, setLanguageState] = useState<Language>("en");
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("sahelimile_lang") as Language;
-      if (saved === "en" || saved === "hi") {
-        setLanguageState(saved);
+    queueMicrotask(() => {
+      try {
+        const saved = localStorage.getItem("sahelimile_lang") as Language;
+        if (saved === "en" || saved === "hi") {
+          setLanguageState(saved);
+        }
+      } catch {
+        // Safe fallback
       }
-    } catch {
-      // Safe fallback
-    }
+    });
   }, []);
 
   const setLanguage = (lang: Language) => {

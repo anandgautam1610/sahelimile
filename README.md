@@ -14,7 +14,7 @@ Includes a bilingual **EN | हिंदी** driver fare card, crowdsourced Com
 ![Offline LocalStorage](https://img.shields.io/badge/Storage-LocalStorage-F97316?style=for-the-badge&logo=html5&logoColor=white)
 ![PWA Bilingual](https://img.shields.io/badge/PWA-EN_%7C_हिंदी-5A0FC8?style=for-the-badge&logo=pwa&logoColor=white)
 
-> **Built for TuteDude Buildathon (CityFix Challenge)** | `#TutedudeBuildathon` `#BuildForMyCity`  
+> **B.Tech Capstone Project** | Standalone Women's Last-Mile Commute Safety Web Application  
 > **Pilot Hub:** Rani Kamalapati Railway Station (Habibganj) & Bhopal Urban Transit Nodes  
 > **Brand Kit (PDF):** [`/SaheliMile_Brand_Kit.pdf`](file:///c:/Users/anand/OneDrive/Desktop/BUILDATHON/public/SaheliMile_Brand_Kit.pdf)  
 > **Interactive Feature Guide:** Accessible directly on the landing page (`/`) via the **App Guide** & **Interactive Tutorial (6 Steps)** buttons.
@@ -112,18 +112,62 @@ Download the complete PDF brand specification: [`/SaheliMile_Brand_Kit.pdf`](fil
 
 ---
 
+## 🏗️ System Architecture (Capstone B.Tech Design)
+
+SaheliMile follows a clean **Repository / Service Layer Architecture** separating React UI views from deterministic GIS algorithms, client-side biometric inference, and schema-validated persistence (`src/lib/db/*` + `src/services/*`).
+
+```mermaid
+flowchart TD
+    UI["Next.js App Router UI (/login, /app, /track/[id], /evaluation)"]
+    CV["On-Device Vision (@vladmandic/face-api EAR + Head Yaw)"]
+    GIS["Geo & Routing Engine (OSRM + Photon + Nominatim + Haversine)"]
+    SVC["Service Layer (src/services/*)"]
+    DB["Schema Storage Adapter (users, verification_logs, route_segments, commute_sessions, safety_alerts, community_reports)"]
+
+    UI --> CV
+    UI --> GIS
+    UI --> SVC
+    CV -->|"Scalar telemetry only (zero images)"| SVC
+    GIS -->|"Route polylines & distance offsets"| SVC
+    SVC --> DB
+```
+
+### 6 Core Capstone Modules
+1. **Modular Schema & Service Repository (`src/lib/db/*`, `src/services/*`)**: Typed collections for `users`, `verification_logs`, `route_segments`, `commute_sessions`, `safety_alerts`, and `community_reports` with zero raw DB calls from UI components.
+2. **Anti-Spoofing Active Liveness Engine (`/login`)**: Real-time Eye Aspect Ratio (EAR) calculation, randomized multi-step liveness challenges (*blink twice*, *hold blink*, *head yaw left/right*), toggleable **Developer / Viva Debug Panel** (FPS, latency, EAR threshold, CSV/JSON log export), and multi-face / low-light guards.
+3. **Explainable Route Safety Scoring & Co-Commuter Matching (`/app`)**: Generates 2–3 distinct color-coded routes (**Green 80–100**, **Yellow 50–79**, **Red 0–49**), transparent factor breakdown modal, `±20 min` co-commuter matching with shared ride request flow, and post-ride segment safety ratings.
+4. **Real-Time SOS & Route Deviation Detector (`SafetySosOverlay.tsx`)**: Press-and-hold floating SOS button with `112` / `100` / `1091` quick-dial, WhatsApp/SMS guardian links, and Haversine point-to-polyline deviation tracking (>200m triggers a 30-second *"Are you safe?"* check-in with auto-SOS escalation).
+5. **Capstone Evaluation & Viva Dashboard (`/evaluation`)**: Live KPI cards, Daytime vs. Late-Night SVG bar chart, a 60-case **Run Synthetic Benchmark** runner, and 1-click **CSV / JSON Report Export**.
+6. **Privacy-by-Design & Viva Demo Mode**: Built-in **Viva Demo ON** simulator for live GPS movement & off-route deviation testing during classroom presentations without leaving the building.
+
+---
+
+## 🧮 Explainable Safety Scoring Formula
+
+Every candidate corridor is deterministically evaluated out of 100 by `calculateSafetyScore(route, timeOfDay)` (`src/services/routeSafetyService.ts`):
+
+$$\text{SafetyScore} = \text{clamp}_{[12, 99]}\Big(\text{round}\big((0.30 \cdot L + 0.25 \cdot C + 0.25 \cdot Z + 0.20 \cdot R) \times M_{\text{time}}\big)\Big)$$
+
+- **$L$ (Street Lighting, 30%)**: Normalized illumination score from `route_segments` & tag reports (`Well-lit`).
+- **$C$ (Crowd Density, 25%)**: Active footfall & commercial activity density (`Isolated` penalizes this factor).
+- **$Z$ (CCTV & Safe-Zone Proximity, 25%)**: Availability of CCTV cameras and proximity to verified RPF/police/hospital safe havens.
+- **$R$ (Community Safety Ratings, 20%)**: Dynamically aggregated 1–5 star ratings from `community_reports`.
+- **$M_{\text{time}}$ (Time-of-Day Multiplier)**: `1.00` during Daytime (06:00–18:00), `0.88–0.96` at Dusk (18:00–21:00), and `0.72–0.91` Late Night (>21:00), penalizing unlit interior lanes.
+
+---
+
 ## 🛠️ Tech Stack & Architecture
 
-- **Framework:** Next.js (App Router, Turbopack/Webpack)
-- **Styling:** Tailwind CSS v4, Lucide React Icons
-- **Biometric AI:** `@vladmandic/face-api` (Client-side WebAssembly / WebGL)
-- **Maps & GIS:** Leaflet.js, OpenStreetMap Nominatim API, Komoot Photon API, OSRM Road Routing API
-- **State & Storage:** React Context (`LanguageContext`), HTML5 LocalStorage (offline trip & community ledger persistence)
+- **Framework:** Next.js 16 (App Router, Turbopack/Webpack), React 19, TypeScript 5
+- **Styling & Charts:** Tailwind CSS v4, Lucide React Icons, Custom Responsive SVG Analytics
+- **Biometric AI:** `@vladmandic/face-api` (Client-side WebAssembly / WebGL — TinyFaceDetector + FaceLandmark68Tiny + AgeGenderNet)
+- **Maps & GIS:** Leaflet.js, OpenStreetMap Nominatim API, Komoot Photon API, OSRM Road Routing API (`?alternatives=true`), Haversine Point-to-Polyline Geometry
+- **State & Storage:** React Context (`LanguageContext`), LocalStorage Repository Adapter (`src/lib/db/storageAdapter.ts`)
 - **PWA & Mobile:** Web App Manifest (`manifest.json`), mobile-first viewport meta configuration
 
 ---
 
-## 🚀 Local Setup & Running
+## 🚀 Local Setup & Evaluator Viva Demo Guide
 
 ```bash
 # 1. Clone the repository
@@ -136,12 +180,19 @@ npm install
 # 3. Run development server
 npm run dev
 
-# 4. Open in browser
-# Landing Page: http://localhost:3000
-# Mobile App Shell: http://localhost:3000/app
-# Face AI Login: http://localhost:3000/login
-# Guardian Tracker: http://localhost:3000/track/pilot-ride-01
+# 4. Open routes in browser
+# Landing Page:      http://localhost:3000
+# Active Liveness:   http://localhost:3000/login
+# Mobile App Shell:  http://localhost:3000/app
+# Viva Metrics:      http://localhost:3000/evaluation
+# Guardian Tracker:  http://localhost:3000/track/pilot-ride-01
 ```
+
+### Live Classroom / Viva Walkthrough Steps
+1. **Verify Active Liveness (`/login`)**: Submit credentials, toggle **Developer / Viva Debug Panel** to inspect live Left/Right EAR, yaw angle, FPS, latency, and export CSV/JSON logs (or use **Judge Demo Access** if no webcam is attached).
+2. **Compare Route Safety Scores (`/app`)**: Switch **Day / Dusk / Night** pills to observe Green/Yellow/Red corridor re-scoring and inspect **"Why this score?"**.
+3. **Simulate Route Deviation & SOS (`/app` → Active Ride)**: Tap **Request Shared Commute → Connect & Ride**, then click **Simulate Deviation (>200m)** to trigger the 30-second *"Are you safe?"* check-in & auto-SOS escalation.
+4. **Run Capstone Benchmarks (`/evaluation`)**: Click **Run Synthetic Benchmark** to verify sub-millisecond scoring/Haversine latency and export full CSV/JSON data tables for thesis evaluation.
 
 ### Production Build
 ```bash
@@ -153,7 +204,7 @@ npm start
 
 ## 📬 Contact & Pilot Support
 
-For commuter feedback, municipal transit integrations, or buildathon evaluation queries:
+For commuter feedback, municipal transit integrations, or capstone evaluation queries:
 
 - **Founders & Pilot Leads:** **Anand Gautam & Vanshaj Saxena** (आनंद गौतम और वंशज सक्सेना)
 - **Official Support Email:** [`sahelimile@gmail.com`](mailto:sahelimile@gmail.com)
@@ -163,6 +214,5 @@ For commuter feedback, municipal transit integrations, or buildathon evaluation 
 
 ---
 
-## 🏆 Buildathon Attribution
-Built with pride for the **TuteDude Buildathon (CityFix Challenge)**.  
-`#TutedudeBuildathon` `#BuildForMyCity` `#CityFixChallenge`
+## 🎓 B.Tech Capstone Project
+Built as a standalone women's last-mile commute safety web application and B.Tech Capstone Project.

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import {
   X,
@@ -71,11 +71,20 @@ export default function InteractiveGuideModal({
   }, [lang, contextLang, setLanguage]);
 
   const [currentStep, setCurrentStep] = useState(initialStep);
+  const guideBodyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (isOpen && guideBodyRef.current) {
+      guideBodyRef.current.scrollTop = 0;
+    }
+  }, [isOpen, currentStep]);
 
   // Sync initialStep when modal opens
   useEffect(() => {
     if (isOpen) {
-      setCurrentStep(Math.min(Math.max(0, initialStep), 5));
+      queueMicrotask(() => {
+        setCurrentStep(Math.min(Math.max(0, initialStep), 5));
+      });
     }
   }, [isOpen, initialStep]);
 
@@ -764,7 +773,7 @@ export default function InteractiveGuideModal({
         </div>
 
         {/* Modal Scrollable Body */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-5">
+        <div ref={guideBodyRef} className="p-4 sm:p-6 overflow-y-auto space-y-5">
           {/* Step Header */}
           <div className="space-y-1.5">
             <h2 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight leading-snug">

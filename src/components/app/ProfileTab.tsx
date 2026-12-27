@@ -25,8 +25,10 @@ export default function ProfileTab({ onResetDemo }: ProfileTabProps) {
   const [user, setUser] = useState<UserProfile>(DEMO_VERIFIED_USER);
 
   useEffect(() => {
-    const stored = getStoredUser();
-    if (stored) setUser(stored);
+    queueMicrotask(() => {
+      const stored = getStoredUser();
+      if (stored) setUser(stored);
+    });
   }, []);
 
   const handleLogout = () => {

@@ -99,3 +99,56 @@ export function calculateFareSplit(
     savings,
   };
 }
+
+/**
+ * Computes minimum perpendicular distance (in meters) from a GPS point
+ * to a route polyline using local equirectangular projection + Haversine refinement.
+ */
+export function calculatePointToPolylineDistanceMeters(
+  point: Coordinates,
+  polyline: [number, number][]
+): number {
+  if (!polyline || polyline.length === 0) return 0;
+  if (polyline.length === 1) {
+    return haversineDistance(point, { lat: polyline[0][0], lng: polyline[0][1] }) * 1000;
+  }
+
+  let minDistanceMeters = Infinity;
+  const latRad = (point.lat * Math.PI) / 180;
+  const metersPerDegLat = 111320;
+  const metersPerDegLng = 111320 * Math.cos(latRad);
+
+  const px = point.lng * metersPerDegLng;
+  const py = point.lat * metersPerDegLat;
+
+  for (let i = 0; i < polyline.length - 1; i++) {
+    const aLat = polyline[i][0];
+    const aLng = polyline[i][1];
+    const bLat = polyline[i + 1][0];
+    const bLng = polyline[i + 1][1];
+
+    const ax = aLng * metersPerDegLng;
+    const ay = aLat * metersPerDegLat;
+    const bx = bLng * metersPerDegLng;
+    const by = bLat * metersPerDegLat;
+
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+
+    let t = 0;
+    if (lenSq > 0) {
+      t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+    }
+
+    const closestLat = aLat + t * (bLat - aLat);
+    const closestLng = aLng + t * (bLng - aLng);
+    const distMeters = haversineDistance(point, { lat: closestLat, lng: closestLng }) * 1000;
+
+    if (distMeters < minDistanceMeters) {
+      minDistanceMeters = distMeters;
+    }
+  }
+
+  return Math.round(minDistanceMeters);
+}

@@ -7,19 +7,15 @@ import {
   Search,
   Award,
   CheckCircle2,
-  AlertCircle,
   AlertTriangle,
   X,
-  Sparkles,
   Heart,
   Check,
-  Info,
   PlusCircle,
   Clock,
   Car,
-  MessageSquare,
-  ThumbsUp,
-  Filter,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import {
@@ -82,23 +78,30 @@ export default function AutoTrustTab({ onSelectAutoForRide }: AutoTrustTabProps)
   ]);
   const [inputNote, setInputNote] = useState("");
   const [logSuccessToast, setLogSuccessToast] = useState<string | null>(null);
+  const [isDetailsExpanded, setIsDetailsExpanded] = useState(false);
+  const [isFeedExpanded, setIsFeedExpanded] = useState(false);
 
   // Load from localStorage on mount
   useEffect(() => {
-    const data = getStoredLedger();
-    setDrivers(data.drivers);
-    setReviews(data.reviews);
-    if (data.drivers.length > 0) {
-      setSelectedDriver(data.drivers[0]);
-      setVouchCount(data.drivers[0].totalWomenRides);
-    }
+    queueMicrotask(() => {
+      const data = getStoredLedger();
+      setDrivers(data.drivers);
+      setReviews(data.reviews);
+      if (data.drivers.length > 0) {
+        setSelectedDriver(data.drivers[0]);
+        setVouchCount(data.drivers[0].totalWomenRides);
+      }
+    });
   }, []);
 
   // Update vouch count when selected driver changes
   useEffect(() => {
     if (selectedDriver) {
-      setVouchCount(selectedDriver.totalWomenRides);
-      setHasVouched(false);
+      const rides = selectedDriver.totalWomenRides;
+      queueMicrotask(() => {
+        setVouchCount(rides);
+        setHasVouched(false);
+      });
     }
   }, [selectedDriver]);
 
@@ -222,25 +225,25 @@ export default function AutoTrustTab({ onSelectAutoForRide }: AutoTrustTabProps)
     : [];
 
   return (
-    <div className="space-y-4 px-4 pt-3 pb-8">
-      {/* Top Banner: Crowdsourced Community Auto Ledger */}
-      <div className="bg-gradient-to-r from-teal-800 via-teal-900 to-slate-900 rounded-3xl p-4 text-white shadow-md relative overflow-hidden">
-        <div className="absolute -top-10 -right-10 w-32 h-32 bg-orange-500/20 rounded-full blur-2xl pointer-events-none" />
-        <div className="flex items-center justify-between relative z-10">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center border border-white/20">
-              <ShieldCheck className="w-5 h-5 text-teal-300" />
-            </div>
-            <div>
-              <h3 className="text-sm font-black tracking-tight">
-                {t("autoTrustTitle")}
-              </h3>
-              <p className="text-[11px] text-teal-100/90 leading-tight">
-                {t("autoTrustSubtitle")}
-              </p>
-            </div>
-          </div>
+    <div className="space-y-4 px-4 pt-4 pb-10">
+      {/* Header Row */}
+      <div className="flex items-center justify-between px-1">
+        <div>
+          <h2 className="text-base font-black text-slate-900">
+            {t("autoTrustTitle")}
+          </h2>
+          <p className="text-[11px] text-slate-500">
+            Search auto plate or log a safety review
+          </p>
         </div>
+
+        <button
+          onClick={() => setIsLogModalOpen(true)}
+          className="text-xs font-bold text-white bg-[#0D9488] hover:bg-teal-700 px-3.5 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer"
+        >
+          <PlusCircle className="w-3.5 h-3.5" />
+          <span>{t("logAutoBtn")}</span>
+        </button>
       </div>
 
       {/* Success Toast */}
@@ -259,25 +262,8 @@ export default function AutoTrustTab({ onSelectAutoForRide }: AutoTrustTabProps)
         </div>
       )}
 
-      {/* Check Auto Plate & + Log Auto Section */}
-      <div className="bg-white rounded-3xl p-4 shadow-sm border border-slate-200 space-y-3.5">
-        <div className="flex items-center justify-between">
-          <label className="text-[11px] font-black uppercase text-slate-600 tracking-wider flex items-center gap-1.5">
-            <Search className="w-3.5 h-3.5 text-teal-600" />
-            <span>{t("checkPlateLabel")}</span>
-          </label>
-
-          {/* Prominent + Log & Rate an Auto Button */}
-          <button
-            onClick={() => setIsLogModalOpen(true)}
-            className="text-xs font-black text-white bg-[#0D9488] hover:bg-teal-700 px-3 py-1.5 rounded-xl shadow-sm transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
-          >
-            <PlusCircle className="w-3.5 h-3.5" />
-            <span>{t("logAutoBtn")}</span>
-          </button>
-        </div>
-
-        {/* Plate Search Form */}
+      {/* Plate Search Card */}
+      <div className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs space-y-3">
         <form onSubmit={handleSearch} className="flex gap-2">
           <div className="relative flex-1">
             <input
@@ -285,14 +271,14 @@ export default function AutoTrustTab({ onSelectAutoForRide }: AutoTrustTabProps)
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t("checkPlatePlaceholder")}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 pl-8 pr-3 text-xs font-bold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500 uppercase font-mono"
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pl-8 pr-3 text-xs font-bold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500 uppercase font-mono"
             />
             <Car className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-3" />
           </div>
 
           <button
             type="submit"
-            className="bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs px-4 py-2 rounded-xl shadow-sm transition-all cursor-pointer active:scale-95 flex items-center gap-1"
+            className="bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs px-4 py-2 rounded-xl cursor-pointer flex items-center gap-1"
           >
             <Search className="w-3 h-3" />
             <span>{t("verifyBtn")}</span>
@@ -300,213 +286,140 @@ export default function AutoTrustTab({ onSelectAutoForRide }: AutoTrustTabProps)
         </form>
 
         {searchFeedback && (
-          <div className="text-[11px] font-semibold text-teal-900 bg-teal-50 border border-teal-200 rounded-xl px-3 py-1.5 flex items-center gap-2">
+          <div className="text-[11px] font-semibold text-teal-900 bg-teal-50 rounded-xl px-3 py-1.5 flex items-center gap-2">
             <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 flex-shrink-0" />
-            <span className="flex-1">{searchFeedback}</span>
+            <span className="flex-1 truncate">{searchFeedback}</span>
           </div>
         )}
 
-        {/* Preset Plates Strip (Click to Inspect) */}
-        <div>
-          <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider block mb-1.5">
-            {t("quickStandBadges")}
-          </span>
-          <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
-            {PRESET_PLATES.map((preset) => {
-              const isSelected =
-                selectedDriver &&
-                normalizePlate(selectedDriver.rawPlateForVerification) ===
-                  normalizePlate(preset.plate);
-              return (
-                <button
-                  key={preset.plate}
-                  type="button"
-                  onClick={() => handleSelectPreset(preset.plate)}
-                  className={`px-3 py-1.5 rounded-xl text-left transition-all border cursor-pointer flex-shrink-0 ${
-                    isSelected
-                      ? "bg-teal-50 border-teal-600 ring-2 ring-teal-500/20"
-                      : "bg-slate-50 hover:bg-slate-100 border-slate-200"
-                  }`}
-                >
-                  <div className="font-mono text-xs font-black text-slate-900">
-                    {preset.plate}
-                  </div>
-                  <div className="text-[9px] text-slate-500 font-medium">
-                    {preset.name.split(" ")[0]} • {preset.hub}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+        <div className="flex gap-2 overflow-x-auto pb-0.5 scrollbar-none">
+          {PRESET_PLATES.map((preset) => {
+            const isSelected =
+              selectedDriver &&
+              normalizePlate(selectedDriver.rawPlateForVerification) ===
+                normalizePlate(preset.plate);
+            return (
+              <button
+                key={preset.plate}
+                type="button"
+                onClick={() => handleSelectPreset(preset.plate)}
+                className={`px-3 py-1.5 rounded-full text-xs font-mono font-bold border cursor-pointer flex-shrink-0 transition-colors ${
+                  isSelected
+                    ? "bg-[#0D9488] text-white border-[#0D9488]"
+                    : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
+                }`}
+              >
+                {preset.plate}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Selected Auto Trust Stamp Result Card */}
+      {/* Selected Auto Card */}
       {selectedDriver ? (
-        <div className="bg-white rounded-3xl p-5 shadow-lg border border-teal-200 relative overflow-hidden space-y-4">
-          {/* Top Verification & Verdict Banner */}
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-            <div className="flex items-center gap-1.5 text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-full text-xs font-black border border-emerald-200">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>{t("verifiedStandDriver")}</span>
-            </div>
-
-            <div className="flex items-center gap-1 text-[10px] font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200">
-              <Sparkles className="w-3 h-3 text-orange-500" />
-              <span>
-                {t("verifiedSince")} {selectedDriver.verifiedYear}
-              </span>
-            </div>
-          </div>
-
-          {/* Profile Details */}
-          <div className="flex items-start gap-4">
-            <div className="relative">
-              <div className="w-16 h-16 rounded-2xl overflow-hidden border-2 border-teal-500 shadow-md flex-shrink-0 bg-slate-100">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={selectedDriver.photoUrl}
-                  alt={selectedDriver.name}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-              <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white flex items-center justify-center" />
-            </div>
-
-            <div className="space-y-1 flex-1">
-              <div className="flex items-center justify-between">
-                <h4 className="text-base font-extrabold text-slate-900">
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+          <div className="flex items-center gap-3.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={selectedDriver.photoUrl}
+              alt={selectedDriver.name}
+              className="w-14 h-14 rounded-2xl object-cover border border-slate-200 flex-shrink-0"
+            />
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-extrabold text-slate-900 truncate">
                   {selectedDriver.name}
                 </h4>
-                <span className="text-[10px] font-bold text-orange-700 bg-orange-50 px-2 py-0.5 rounded-full border border-orange-200">
-                  {selectedDriver.vehicleType}
+                <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full flex items-center gap-1 flex-shrink-0">
+                  <ShieldCheck className="w-3 h-3" />
+                  Verified
                 </span>
               </div>
-
-              {/* Privacy-Masked Plate */}
-              <div className="flex items-center gap-2 pt-0.5">
-                <div className="inline-flex items-center gap-1.5 font-mono text-xs font-black text-slate-900 bg-slate-100 px-2.5 py-1 rounded-xl border border-slate-300 shadow-inner">
-                  <span className="text-[10px] text-slate-400 font-bold uppercase">IND</span>
-                  <span>{selectedDriver.maskedPlate}</span>
-                </div>
-                <span className="text-[9px] font-bold text-slate-400">
-                  (Privacy Masked)
-                </span>
+              <div className="font-mono text-xs font-bold text-slate-700 mt-0.5">
+                {selectedDriver.maskedPlate} • {selectedDriver.vehicleType}
               </div>
-
-              <p className="text-[11px] text-slate-600 font-medium pt-0.5 flex items-center gap-1">
-                <span className="text-teal-600 font-bold">📍</span>
-                <span>{selectedDriver.hubStation}</span>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                {selectedDriver.hubStation}
               </p>
             </div>
           </div>
 
-          {/* Key Safety Metrics Cards */}
           <div className="grid grid-cols-2 gap-3">
-            <div className="p-3 bg-teal-50/80 rounded-2xl border border-teal-100">
-              <span className="text-[10px] uppercase font-bold text-teal-800 tracking-wider">
+            <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100">
+              <span className="text-[10px] font-bold text-slate-500 block">
                 {t("womenSafeRides")}
               </span>
-              <div className="text-2xl font-black text-teal-900 mt-0.5 flex items-baseline gap-1">
-                <span>{vouchCount}</span>
-                <span className="text-xs font-bold text-teal-600">trips</span>
-              </div>
-              <span className="text-[10px] text-teal-700 font-medium block mt-0.5">
-                {t("zeroComplaints")}
-              </span>
+              <span className="text-xl font-black text-slate-900">{vouchCount}</span>
             </div>
-
-            <div className="p-3 bg-orange-50/80 rounded-2xl border border-orange-200">
-              <span className="text-[10px] uppercase font-bold text-orange-800 tracking-wider">
+            <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100">
+              <span className="text-[10px] font-bold text-slate-500 block">
                 {t("safetyRating")}
               </span>
-              <div className="text-2xl font-black text-orange-600 mt-0.5 flex items-baseline gap-1">
-                <span>★ {selectedDriver.rating}</span>
-                <span className="text-xs font-bold text-orange-500">/ 5.0</span>
-              </div>
-              <span className="text-[10px] text-orange-700 font-medium block mt-0.5">
-                Vouched by Bhopal commuters
-              </span>
+              <span className="text-xl font-black text-[#F97316]">★ {selectedDriver.rating}</span>
             </div>
           </div>
 
-          {/* Community Safety Tags */}
-          <div className="pt-2 border-t border-slate-100">
-            <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider block mb-2">
-              {t("communitySafetyTags")}
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {selectedDriver.badges.map((badge, idx) => (
-                <span
-                  key={idx}
-                  className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 shadow-sm"
-                >
-                  <Award className="w-3 h-3 text-[#F97316]" />
-                  <span>{badge}</span>
-                </span>
-              ))}
-            </div>
-          </div>
+          {/* Progressive Disclosure for Badges & Reviews */}
+          <button
+            type="button"
+            onClick={() => setIsDetailsExpanded((p) => !p)}
+            className="w-full pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+          >
+            <span>Safety Tags &amp; Reviews ({currentDriverReviews.length})</span>
+            {isDetailsExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
 
-          {/* Recent Reviews for this Auto */}
-          {currentDriverReviews.length > 0 && (
-            <div className="pt-2 border-t border-slate-100 space-y-2">
-              <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
-                <span className="flex items-center gap-1">
-                  <MessageSquare className="w-3.5 h-3.5 text-teal-600" />
-                  <span>Recent Commuter Reviews ({currentDriverReviews.length})</span>
-                </span>
-              </div>
-
-              <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                {currentDriverReviews.map((rev) => (
-                  <div
-                    key={rev.id}
-                    className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1"
+          {isDetailsExpanded && (
+            <div className="space-y-3 pt-1">
+              <div className="flex flex-wrap gap-1.5">
+                {selectedDriver.badges.map((badge, idx) => (
+                  <span
+                    key={idx}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-xl bg-slate-50 text-slate-700 border border-slate-200"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-900 flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                        {rev.commuterBadge || "Commuter"}
-                      </span>
-                      <span className="text-[10px] text-slate-400 flex items-center gap-1">
-                        <Clock className="w-2.5 h-2.5" />
-                        {rev.timestamp}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-600 italic">
-                      &quot;{rev.note}&quot;
-                    </p>
-                  </div>
+                    <Award className="w-3 h-3 text-[#F97316]" />
+                    <span>{badge}</span>
+                  </span>
                 ))}
               </div>
+
+              {currentDriverReviews.length > 0 && (
+                <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                  {currentDriverReviews.map((rev) => (
+                    <div
+                      key={rev.id}
+                      className="p-2.5 bg-slate-50 rounded-xl border border-slate-100 text-xs"
+                    >
+                      <div className="flex items-center justify-between text-[10px] text-slate-500 mb-0.5">
+                        <span className="font-bold text-slate-800">{rev.commuterBadge || "Commuter"}</span>
+                        <span>{rev.timestamp}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600">&quot;{rev.note}&quot;</p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
-          {/* Interactive Community Vouch & Ride Link Actions */}
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+          <div className="pt-2 border-t border-slate-100 flex items-center gap-2.5">
             <button
               onClick={handleToggleVouch}
-              className={`flex-1 py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              className={`flex-1 py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer ${
                 hasVouched
-                  ? "bg-rose-50 text-rose-700 border border-rose-300 shadow-sm"
-                  : "bg-slate-100 hover:bg-slate-200 text-slate-700"
+                  ? "bg-rose-50 text-rose-700 border border-rose-200"
+                  : "bg-slate-100 hover:bg-slate-200/80 text-slate-700"
               }`}
             >
-              <Heart
-                className={`w-3.5 h-3.5 ${
-                  hasVouched
-                    ? "fill-rose-500 text-rose-500 animate-pulse"
-                    : "text-slate-500"
-                }`}
-              />
+              <Heart className={`w-3.5 h-3.5 ${hasVouched ? "fill-rose-500 text-rose-500" : ""}`} />
               <span>{hasVouched ? t("vouchedRecorded") : t("vouchForDriver")}</span>
             </button>
 
             {onSelectAutoForRide && (
               <button
                 onClick={() => onSelectAutoForRide(selectedDriver)}
-                className="py-2.5 px-3.5 bg-[#0D9488] hover:bg-teal-700 text-white rounded-xl font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer flex items-center gap-1"
+                className="py-2.5 px-4 bg-[#0D9488] hover:bg-teal-700 text-white rounded-xl font-bold text-xs cursor-pointer flex items-center gap-1"
               >
                 <span>{t("useInRide")}</span>
                 <Check className="w-3.5 h-3.5" />
@@ -516,94 +429,62 @@ export default function AutoTrustTab({ onSelectAutoForRide }: AutoTrustTabProps)
         </div>
       ) : (
         <div className="p-8 text-center bg-white rounded-3xl border border-slate-200 text-slate-500 text-xs">
-          Search an auto registration plate above or pick from the community feed.
+          Search a plate number above.
         </div>
       )}
 
-      {/* Live Community Auto Ledger Feed */}
-      <div className="bg-white rounded-3xl p-4 shadow-sm border border-slate-200 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
-            <h4 className="text-xs font-black uppercase text-slate-900 tracking-wider">
-              {t("recentLedgerFeed")}
-            </h4>
-          </div>
-          <span className="text-[10px] font-bold text-slate-400">
-            {reviews.length} entries
-          </span>
-        </div>
+      {/* Collapsible Recent Community Ledger Feed */}
+      <div className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs space-y-3">
+        <button
+          type="button"
+          onClick={() => setIsFeedExpanded((p) => !p)}
+          className="w-full flex items-center justify-between text-xs font-extrabold text-slate-900 cursor-pointer"
+        >
+          <span>{t("recentLedgerFeed")} ({reviews.length})</span>
+          {isFeedExpanded ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
+        </button>
 
-        <p className="text-[11px] text-slate-500 leading-tight">
-          {t("recentLedgerDesc")}
-        </p>
+        {isFeedExpanded && (
+          <div className="space-y-2 max-h-64 overflow-y-auto pt-1">
+            {reviews.map((rev) => {
+              const isCaution = rev.verdict === "caution";
+              const isNeutral = rev.verdict === "neutral";
 
-        {/* Review list */}
-        <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
-          {reviews.map((rev) => {
-            const isCaution = rev.verdict === "caution";
-            const isNeutral = rev.verdict === "neutral";
-
-            return (
-              <div
-                key={rev.id}
-                onClick={() => handleSelectPreset(rev.plate)}
-                className="p-3 rounded-2xl border border-slate-200 hover:border-teal-400 bg-slate-50/70 hover:bg-teal-50/40 transition-all cursor-pointer space-y-1.5"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-black text-slate-900 bg-white px-2 py-0.5 rounded-lg border border-slate-200 shadow-2xs">
-                      {rev.maskedPlate}
+              return (
+                <div
+                  key={rev.id}
+                  onClick={() => handleSelectPreset(rev.plate)}
+                  className="p-3 rounded-2xl border border-slate-200/80 hover:border-[#0D9488] bg-slate-50/70 transition-colors cursor-pointer space-y-1"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs font-bold text-slate-900">
+                      {rev.maskedPlate} • {rev.driverName}
                     </span>
-                    <span className="text-[11px] font-bold text-slate-700 truncate max-w-[120px]">
-                      {rev.driverName}
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        isCaution
+                          ? "bg-rose-50 text-rose-700"
+                          : isNeutral
+                          ? "bg-amber-50 text-amber-700"
+                          : "bg-emerald-50 text-emerald-700"
+                      }`}
+                    >
+                      {isCaution ? t("verdictCaution") : isNeutral ? t("verdictNeutral") : t("verdictSafe")}
                     </span>
                   </div>
-
-                  <span
-                    className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
-                      isCaution
-                        ? "bg-rose-50 text-rose-700 border-rose-200"
-                        : isNeutral
-                        ? "bg-amber-50 text-amber-700 border-amber-200"
-                        : "bg-emerald-50 text-emerald-800 border-emerald-200"
-                    }`}
-                  >
-                    {isCaution
-                      ? t("verdictCaution")
-                      : isNeutral
-                      ? t("verdictNeutral")
-                      : t("verdictSafe")}
-                  </span>
-                </div>
-
-                <p className="text-xs text-slate-700 font-medium leading-snug">
-                  &quot;{rev.note}&quot;
-                </p>
-
-                <div className="flex items-center justify-between pt-1 border-t border-slate-200/60 text-[10px] text-slate-400">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {rev.tags.slice(0, 2).map((tg, i) => (
-                      <span
-                        key={i}
-                        className="bg-white/80 text-slate-600 px-1.5 py-0.2 rounded font-semibold border border-slate-200"
-                      >
-                        {tg}
-                      </span>
-                    ))}
-                  </div>
-                  <span className="flex items-center gap-1 font-medium">
+                  <p className="text-[11px] text-slate-600">&quot;{rev.note}&quot;</p>
+                  <div className="text-[10px] text-slate-400 flex items-center gap-1">
                     <Clock className="w-2.5 h-2.5" />
-                    {rev.timestamp}
-                  </span>
+                    <span>{rev.timestamp}</span>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      {/* Prominent '+ Log & Rate an Auto' Modal */}
+      {/* Log & Rate Modal */}
       {isLogModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-sm w-full p-5 text-slate-900 border border-slate-200 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
@@ -812,18 +693,6 @@ export default function AutoTrustTab({ onSelectAutoForRide }: AutoTrustTabProps)
         </div>
       )}
 
-      {/* Honest Data Disclosure Note */}
-      <div className="p-3 rounded-2xl bg-amber-50/80 border border-amber-200 text-amber-900 text-[10px] leading-relaxed flex items-start gap-2">
-        <Info className="w-3.5 h-3.5 text-amber-700 flex-shrink-0 mt-0.5" />
-        <div>
-          <strong className="font-bold">
-            Pilot Demo Mode • Simulated Transit Data for Evaluation:
-          </strong>{" "}
-          Auto registration plates are formatted with privacy masks (e.g. MP-04-XX-4821)
-          in compliance with commuter privacy guidelines. Crowd ratings and stand
-          reviews reflect pilot datasets for Bhopal transit corridors.
-        </div>
-      </div>
     </div>
   );
 }
