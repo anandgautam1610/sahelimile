@@ -25,9 +25,9 @@ const ROUTE_PREVIEWS: RouteOption[] = [
     soloFare: 90,
     sharedFare: 45,
     coRider: {
-      name: "Priya Sharma",
-      role: "Software Consultant (TCS)",
-      verified: "Corporate Email",
+      name: "Verified Commuter A",
+      role: "Sample Route Match",
+      verified: "Liveness Verified",
     },
   },
   {
@@ -37,9 +37,9 @@ const ROUTE_PREVIEWS: RouteOption[] = [
     soloFare: 85,
     sharedFare: 45,
     coRider: {
-      name: "Ananya Verma",
-      role: "Student (MANIT Bhopal)",
-      verified: "College ID",
+      name: "Verified Commuter B",
+      role: "Sample Route Match",
+      verified: "Liveness Verified",
     },
   },
   {
@@ -49,9 +49,9 @@ const ROUTE_PREVIEWS: RouteOption[] = [
     soloFare: 110,
     sharedFare: 60,
     coRider: {
-      name: "Dr. Sneha Patel",
-      role: "Doctor (AIIMS Bhopal)",
-      verified: "Govt / Hospital ID",
+      name: "Verified Commuter C",
+      role: "Sample Route Match",
+      verified: "Liveness Verified",
     },
   },
 ];

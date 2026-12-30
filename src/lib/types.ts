@@ -102,7 +102,7 @@ export interface PilotRideState {
     avatar: string;
     destinationName: string;
   };
-  coRider: CoRiderMatch;
+  coRider: CoRiderMatch | null;
   originHub: TransitHub;
   stage: "shared-active" | "solo-guardian" | "home-safe";
   handoverTimestamp: string;

@@ -151,14 +151,14 @@ export default function InteractiveGuideModal({
           },
         },
         {
-          icon: Sparkles,
+          icon: ShieldCheck,
           title: {
-            en: "1-Tap Judge Demo Bypass",
-            hi: "1-टैप जज डेमो एक्सेस",
+            en: "One-Time Supabase Verification",
+            hi: "वन-टाइम सुपरबेस वेरिफिकेशन",
           },
           desc: {
-            en: "Evaluators without front-facing webcams can click 'No Camera / Judge Demo Access' to test the verified commuter experience immediately.",
-            hi: "यदि कैमरा उपलब्ध न हो, तो जज सीधे 1-टैप डेमो बटन द्वारा सत्यापित कम्यूटर अनुभव की जांच कर सकते हैं।",
+            en: "Once verified via live 3-blink detection, your status is saved in Supabase so returning sign-ins skip directly to the commuter hub.",
+            hi: "एक बार 3-ब्लिंक जांच पास करने के बाद आपका स्टेटस सुरक्षित रूप से सेव हो जाता है ताकि अगली बार सीधे कम्यूटर हब खुले।",
           },
         },
       ],
@@ -312,7 +312,7 @@ export default function InteractiveGuideModal({
     // Step 3: Real-Road OSRM Routing & 'Show Driver Card'
     {
       id: 3,
-      route: "/app?demo=true",
+      route: "/app",
       category: {
         en: "Routing & Pricing • Zero Haggling",
         hi: "रूट व किराया • मोलभाव से मुक्ति",

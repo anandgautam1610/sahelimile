@@ -19,8 +19,13 @@ import {
   POPULAR_PAN_INDIA_PRESETS,
   PanIndiaPreset,
   calculatePanIndiaAutoFare,
-  generateContextAwareMatches,
 } from "@/lib/geo/panIndia";
+import {
+  haversineDistance,
+  calculateRouteOverlap,
+  calculateFareSplit,
+} from "@/lib/geo/haversine";
+import { createClient } from "@/utils/supabase/client";
 import RouteSafetyBreakdownModal from "./RouteSafetyBreakdownModal";
 import {
   ShieldCheck,
@@ -44,17 +49,17 @@ import { useLanguage } from "@/context/LanguageContext";
 
 interface FindMatchTabProps {
   onStartRide: (
-    match: CoRiderMatch,
+    match: CoRiderMatch | null,
     hub: TransitHub,
     destination: CommuteDestination,
     selectedRoute?: ScoredRouteOption | null
   ) => void;
-  triggerInstantDemo?: boolean;
+  currentUserId?: string;
 }
 
 export default function FindMatchTab({
   onStartRide,
-  triggerInstantDemo = false,
+  currentUserId,
 }: FindMatchTabProps) {
   const { language, t } = useLanguage();
 
@@ -167,32 +172,111 @@ export default function FindMatchTab({
         estimatedSoloFare: fareCalc.soloFare,
       }));
 
-      const dynamicMatches = generateContextAwareMatches(
-        {
-          name: selectedHub.shortName || selectedHub.name,
-          city: selectedHub.city,
-          coordinates: selectedHub.coordinates,
-        },
-        {
-          name: selectedDest.name,
-          city: selectedHub.city,
-          coordinates: selectedDest.coordinates,
-        },
-        distKm,
-        fareCalc.soloFare
-      );
+      let liveMatches: CoRiderMatch[] = [];
+      try {
+        const supabase = createClient();
+        const { data: sessions, error } = await supabase
+          .from("commute_sessions")
+          .select("ride_id, user_id, source_name, source_lat, source_lng, dest_name, dest_lat, dest_lng, started_at, status")
+          .eq("status", "active")
+          .order("started_at", { ascending: false })
+          .limit(10);
 
-      setMatchedRiders(dynamicMatches);
+        if (!error && Array.isArray(sessions) && sessions.length > 0) {
+          const otherSessions = sessions.filter((s) => !currentUserId || s.user_id !== currentUserId);
+          const userIds = Array.from(new Set(otherSessions.map((s) => s.user_id).filter(Boolean)));
+          const profileMap = new Map<string, { full_name: string | null; organization: string | null }>();
 
-      if (dynamicMatches.length > 0) {
-        setSelectedMatch(dynamicMatches[0]);
+          if (userIds.length > 0) {
+            const { data: profileRows } = await supabase
+              .from("profiles")
+              .select("id, full_name, organization")
+              .in("id", userIds);
+
+            if (Array.isArray(profileRows)) {
+              for (const row of profileRows) {
+                profileMap.set(row.id, {
+                  full_name: row.full_name,
+                  organization: row.organization,
+                });
+              }
+            }
+          }
+
+          liveMatches = otherSessions
+            .map((session): CoRiderMatch | null => {
+              const destCoords: Coordinates = {
+                lat: Number(session.dest_lat),
+                lng: Number(session.dest_lng),
+              };
+              const srcCoords: Coordinates = {
+                lat: Number(session.source_lat),
+                lng: Number(session.source_lng),
+              };
+              if (!Number.isFinite(destCoords.lat) || !Number.isFinite(destCoords.lng)) {
+                return null;
+              }
+              const hubGapKm =
+                Number.isFinite(srcCoords.lat) && Number.isFinite(srcCoords.lng)
+                  ? haversineDistance(selectedHub.coordinates, srcCoords)
+                  : 0;
+              if (hubGapKm > 15) return null;
+
+              const overlap = Math.max(
+                45,
+                calculateRouteOverlap(
+                  selectedHub.coordinates,
+                  selectedDest.coordinates,
+                  destCoords
+                )
+              );
+              const { sharedFare, savings } = calculateFareSplit(fareCalc.soloFare, overlap);
+              const prof = profileMap.get(session.user_id);
+              const displayName = prof?.full_name || "Verified Commuter";
+
+              return {
+                id: String(session.ride_id),
+                name: displayName,
+                avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                  displayName
+                )}&background=0D9488&color=fff&size=128`,
+                verificationBadge: "College ID",
+                organization: prof?.organization || "SaheliMile Verified Member",
+                verifiedSince: "Supabase Verified",
+                completedRides: 1,
+                safetyRating: 5.0,
+                destinationName: String(session.dest_name || "Nearby Corridor"),
+                destinationCoords: destCoords,
+                overlapPercentage: overlap,
+                departureWindow: "Live Now",
+                soloFare: fareCalc.soloFare,
+                sharedFare,
+                savings,
+                mutualTrustTags: ["3-Blink Liveness Verified"],
+                isSyntheticPilot: false,
+              };
+            })
+            .filter((m): m is CoRiderMatch => m !== null);
+        }
+      } catch {
+        // Fallback safely to empty real matches when table/network is unavailable
+      }
+
+      if (isCancelled) return;
+      setMatchedRiders(liveMatches);
+
+      if (liveMatches.length > 0) {
+        setSelectedMatch(liveMatches[0]);
         const matchRoute = await getOsrmRoute(
           selectedHub.coordinates,
-          dynamicMatches[0].destinationCoords
+          liveMatches[0].destinationCoords
         );
         if (!isCancelled) {
           setMatchRouteCoords(matchRoute.coordinates);
         }
+      } else {
+        setSelectedMatch(null);
+        setMatchRouteCoords([]);
       }
 
       setIsLoadingRoute(false);
@@ -380,14 +464,6 @@ export default function FindMatchTab({
     }
     setIsPinDropMode(false);
   };
-
-  useEffect(() => {
-    if (triggerInstantDemo) {
-      queueMicrotask(() => {
-        handleSelectPreset(POPULAR_PAN_INDIA_PRESETS[0]);
-      });
-    }
-  }, [triggerInstantDemo]);
 
   const activeTierBadge =
     activeRouteOption?.tier === "green"
@@ -667,21 +743,34 @@ export default function FindMatchTab({
         </div>
       )}
 
-      {/* 4. Primary Co-Commuter Trigger Bar (Opens Neat Bottom Sheet) */}
-      {selectedMatch && (
-        <div className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs flex items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
-              <Users className="w-4 h-4 text-[#0D9488]" />
-              <span>{matchedRiders.length} Verified Saheli Matches</span>
-            </div>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Est. shared fare{" "}
-              <strong className="text-[#F97316]">₹{selectedMatch.sharedFare}</strong>{" "}
-              <span className="line-through text-slate-400">₹{roadMetrics.soloFare}</span>
-            </p>
+      {/* 4. Primary Co-Commuter & Start Ride Trigger Bar */}
+      <div className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs flex items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+            <Users className="w-4 h-4 text-[#0D9488]" />
+            <span>
+              {matchedRiders.length > 0
+                ? `${matchedRiders.length} Live Verified Matches`
+                : "No live co-riders nearby yet"}
+            </span>
           </div>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            {selectedMatch ? (
+              <>
+                Est. shared fare{" "}
+                <strong className="text-[#F97316]">₹{selectedMatch.sharedFare}</strong>{" "}
+                <span className="line-through text-slate-400">₹{roadMetrics.soloFare}</span>
+              </>
+            ) : (
+              <>
+                Est. solo auto fare{" "}
+                <strong className="text-slate-800">₹{roadMetrics.soloFare}</strong> • Broadcast route to match
+              </>
+            )}
+          </p>
+        </div>
 
+        {matchedRiders.length > 0 ? (
           <button
             type="button"
             onClick={() => setIsMatchesDrawerOpen(true)}
@@ -690,8 +779,19 @@ export default function FindMatchTab({
             <span>Find Co-Rider</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
-        </div>
-      )}
+        ) : (
+          <button
+            type="button"
+            onClick={() =>
+              onStartRide(null, selectedHub, selectedDest, activeRouteOption)
+            }
+            className="px-4 py-2.5 rounded-2xl bg-[#0D9488] hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors flex-shrink-0"
+          >
+            <span>Start Ride</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
 
       {/* Co-Commuter Bottom Sheet Drawer */}
       {isMatchesDrawerOpen && (

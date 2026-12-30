@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import {
   ShieldCheck,
   MapPin,
-  Sparkles,
   ArrowLeft,
   Shield,
   Phone,
@@ -19,29 +18,45 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { PILOT_SAFE_HAVENS } from "@/lib/data/pilotData";
-import { getStoredUser, clearStoredUser, DEMO_VERIFIED_USER, UserProfile } from "@/lib/auth";
+import { getStoredUser, clearStoredUser, UserProfile } from "@/lib/auth";
+import { createClient } from "@/utils/supabase/client";
+import { fetchUserProfile } from "@/lib/supabase/profiles";
 import PrivacyEthicsModal from "./PrivacyEthicsModal";
 
 interface TopBarProps {
   activeHubName: string;
   activeCity?: string;
-  isPilotMode: boolean;
-  onTogglePilot: () => void;
+  userName?: string;
+  userEmail?: string;
 }
 
 export default function TopBar({
   activeHubName,
   activeCity,
-  isPilotMode,
-  onTogglePilot,
+  userName,
+  userEmail,
 }: TopBarProps) {
   const router = useRouter();
   const { language, setLanguage, t } = useLanguage();
   const [isSafeHavensOpen, setIsSafeHavensOpen] = useState(false);
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
-  const [user, setUser] = useState<UserProfile>(DEMO_VERIFIED_USER);
+  const [user, setUser] = useState<Pick<UserProfile, "name" | "email">>(() => ({
+    name: userName || "Saheli Commuter",
+    email: userEmail || "",
+  }));
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const safeHavensBodyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (userName || userEmail) {
+      queueMicrotask(() => {
+        setUser((prev) => ({
+          name: userName || prev.name,
+          email: userEmail || prev.email,
+        }));
+      });
+    }
+  }, [userName, userEmail]);
 
   useEffect(() => {
     if (isSafeHavensOpen && safeHavensBodyRef.current) {
@@ -50,18 +65,56 @@ export default function TopBar({
   }, [isSafeHavensOpen]);
 
   useEffect(() => {
-    queueMicrotask(() => {
-      const stored = getStoredUser();
-      if (stored) {
-        setUser(stored);
+    let active = true;
+    const stored = getStoredUser();
+    if (stored && active) {
+      queueMicrotask(() => {
+        setUser({ name: stored.name, email: stored.email });
+      });
+    }
+
+    async function loadSupabaseUser() {
+      try {
+        const supabase = createClient();
+        const {
+          data: { user: authUser },
+        } = await supabase.auth.getUser();
+        if (!authUser || !active) return;
+        const profile = await fetchUserProfile(supabase, authUser.id);
+        if (!active) return;
+        const displayName =
+          profile?.full_name ||
+          (typeof authUser.user_metadata?.full_name === "string"
+            ? authUser.user_metadata.full_name
+            : "") ||
+          authUser.email?.split("@")[0] ||
+          "Saheli Commuter";
+        setUser({
+          name: displayName,
+          email: profile?.email || authUser.email || "",
+        });
+      } catch {
+        // Fallback to stored user if offline
       }
-    });
+    }
+
+    loadSupabaseUser();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const handleLogout = () => {
-    clearStoredUser();
+  const handleLogout = async () => {
     setIsUserMenuOpen(false);
-    router.push("/login");
+    try {
+      const supabase = createClient();
+      await supabase.auth.signOut();
+    } catch {
+      // ignore network error on signout
+    }
+    clearStoredUser();
+    router.replace("/login");
+    router.refresh();
   };
 
   return (
@@ -100,21 +153,6 @@ export default function TopBar({
 
           {/* Right: Compact Controls */}
           <div className="flex items-center gap-1.5 flex-shrink-0">
-            {/* Compact Viva Demo Pill */}
-            <button
-              type="button"
-              onClick={onTogglePilot}
-              className={`px-2 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer border ${
-                isPilotMode
-                  ? "bg-amber-50 text-amber-800 border-amber-200"
-                  : "bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100"
-              }`}
-              title="Toggle Demo / Viva Mode"
-            >
-              <Sparkles className="w-3 h-3 text-[#F97316]" />
-              <span>{isPilotMode ? "Viva" : "Demo"}</span>
-            </button>
-
             {/* Safe Havens Shield Icon */}
             <button
               type="button"

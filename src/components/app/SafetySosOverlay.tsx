@@ -33,7 +33,7 @@ export default function SafetySosOverlay({
   isActiveCommute,
   alwaysShowButton = true,
   rideId,
-  userId = "usr-aditi-01",
+  userId = "verified-commuter",
   routeName,
   currentPosition,
   routeDistanceMeters,

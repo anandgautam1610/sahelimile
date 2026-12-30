@@ -13,22 +13,23 @@ import {
   Mail,
   User,
   KeyRound,
-  Sparkles,
   RefreshCw,
   Eye,
   EyeOff,
-  Check,
   ShieldAlert,
-  GraduationCap,
   Sun,
   Terminal,
   Download,
   Timer,
   Users,
   Lock,
+  Phone,
+  Building2,
+  LogOut,
+  Loader2,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
-import { setStoredUser, DEMO_VERIFIED_USER, UserProfile } from "@/lib/auth";
+import { setStoredUser, clearStoredUser, UserProfile } from "@/lib/auth";
 import { LivenessChallengeType } from "@/lib/db/schema";
 import {
   recordVerificationAttempt,
@@ -39,8 +40,10 @@ import {
 import { upsertUserVerification } from "@/services/userService";
 import PrivacyEthicsModal from "@/components/app/PrivacyEthicsModal";
 import { resetScrollTop } from "@/lib/scroll";
+import { createClient } from "@/utils/supabase/client";
+import { fetchUserProfile, upsertUserProfile } from "@/lib/supabase/profiles";
 
-type Step = "credentials" | "camera";
+type Step = "credentials" | "profile" | "camera";
 type FaceStatus =
   | "loading_model"
   | "align"
@@ -49,7 +52,6 @@ type FaceStatus =
   | "detecting"
   | "verified"
   | "rejected_male"
-  | "challenge_timeout"
   | "camera_error";
 
 interface LandmarkPoint {
@@ -76,11 +78,11 @@ interface DebugEventLog {
 const CHALLENGE_POOL: ActiveChallenge[] = [
   {
     id: "blink",
-    titleEn: "Blink Twice",
-    titleHi: "2 बार पलकें झपकाएं",
-    instructionEn: "Blink your eyes naturally twice within 8 seconds",
-    instructionHi: "8 सेकंड के भीतर स्वाभाविक रूप से 2 बार पलकें झपकाएं",
-    durationSec: 8,
+    titleEn: "Blink Three Times",
+    titleHi: "3 बार पलकें झपकाएं",
+    instructionEn: "Blink your eyes naturally 3 times within 10 seconds",
+    instructionHi: "10 सेकंड के भीतर स्वाभाविक रूप से 3 बार पलकें झपकाएं",
+    durationSec: 10,
   },
   {
     id: "hold_blink",
@@ -122,7 +124,6 @@ function euclideanDistance(p1: LandmarkPoint, p2: LandmarkPoint): number {
   return Math.sqrt(dx * dx + dy * dy);
 }
 
-// Compute Eye Aspect Ratio (EAR) for a 6-point eye landmark set
 function calculateEyeAspectRatio(eyePoints: LandmarkPoint[]): number {
   if (!eyePoints || eyePoints.length < 6) return 0.3;
   const vertical1 = euclideanDistance(eyePoints[1], eyePoints[5]);
@@ -132,7 +133,6 @@ function calculateEyeAspectRatio(eyePoints: LandmarkPoint[]): number {
   return (vertical1 + vertical2) / (2.0 * horizontal);
 }
 
-// Compute estimated horizontal yaw angle (degrees) using jaw edges & nose tip
 function calculateHeadYawDegrees(
   jawPoints: LandmarkPoint[],
   nosePoints: LandmarkPoint[]
@@ -173,15 +173,25 @@ export default function LoginPage() {
   const router = useRouter();
   const { language, setLanguage, t } = useLanguage();
 
-  const [authMode, setAuthMode] = useState<"signup" | "signin">("signup");
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [step, setStep] = useState<Step>("credentials");
+  const [isCheckingSession, setIsCheckingSession] = useState<boolean>(true);
+  const [isSubmittingAuth, setIsSubmittingAuth] = useState<boolean>(false);
+  const [isSavingProfile, setIsSavingProfile] = useState<boolean>(false);
 
-  // Form Inputs
+  // Authenticated Supabase User State
+  const [authUserId, setAuthUserId] = useState<string>("");
+  const [authUserEmail, setAuthUserEmail] = useState<string>("");
+
+  // Form Inputs (never hardcoded)
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [phone, setPhone] = useState("");
+  const [organization, setOrganization] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [infoBanner, setInfoBanner] = useState<string | null>(null);
 
   // Camera & Face-AI Refs
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -191,7 +201,7 @@ export default function LoginPage() {
   const luminanceCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const faceApiRef = useRef<typeof import("@vladmandic/face-api") | null>(null);
 
-  // Core Verification States
+  // Verification States
   const [faceStatus, setFaceStatus] = useState<FaceStatus>("loading_model");
   const [confidenceScore, setConfidenceScore] = useState<number>(0);
   const [blinkCount, setBlinkCount] = useState<number>(0);
@@ -212,7 +222,7 @@ export default function LoginPage() {
     buildRandomizedChallenges()
   );
   const [challengeIndex, setChallengeIndex] = useState<number>(0);
-  const [challengeCountdown, setChallengeCountdown] = useState<number>(8);
+  const [challengeCountdown, setChallengeCountdown] = useState<number>(10);
 
   // Developer / Viva Debug Panel & Privacy Modal
   const [showDebugPanel, setShowDebugPanel] = useState<boolean>(false);
@@ -221,11 +231,7 @@ export default function LoginPage() {
   const [savedLogsCount, setSavedLogsCount] = useState<number>(0);
   const [hasLoadedModels, setHasLoadedModels] = useState<boolean>(false);
 
-  // Secondary Fallback after 10 seconds of camera delay or low light
-  const [, setElapsedSeconds] = useState<number>(0);
-  const [showLowLightBypass, setShowLowLightBypass] = useState<boolean>(false);
-
-  // Smoothing & telemetry refs
+  // Telemetry refs
   const faceStatusRef = useRef<FaceStatus>("loading_model");
   const genderHistoryRef = useRef<FrameGenderRecord[]>([]);
   const missedFramesRef = useRef<number>(0);
@@ -241,7 +247,7 @@ export default function LoginPage() {
   const frameTickCounterRef = useRef<number>(0);
   const challengesRef = useRef<ActiveChallenge[]>(challenges);
   const challengeIndexRef = useRef<number>(0);
-  const challengeRemainingRef = useRef<number>(8);
+  const challengeRemainingRef = useRef<number>(10);
   const attemptLoggedRef = useRef<boolean>(false);
 
   useEffect(() => {
@@ -262,6 +268,93 @@ export default function LoginPage() {
     });
   }, []);
 
+  // Route authenticated user based on `profiles.is_verified`
+  const routeAuthenticatedUser = useCallback(
+    async (userId: string, userEmail: string, metaFullName?: string) => {
+      const supabase = createClient();
+      const profile = await fetchUserProfile(supabase, userId);
+
+      setAuthUserId(userId);
+      setAuthUserEmail(userEmail);
+
+      const resolvedName =
+        profile?.full_name || metaFullName || userEmail.split("@")[0];
+
+      // If is_verified === true, bypass 3-blink face verification and enter /app directly
+      if (profile?.is_verified === true) {
+        const verifiedProfile: UserProfile = {
+          id: userId,
+          name: resolvedName,
+          email: profile.email || userEmail,
+          phone: profile.phone || undefined,
+          organization: profile.organization || undefined,
+          gender: "female",
+          verified: true,
+          verifiedAt: profile.verified_at || "Verified",
+          verificationMethod: "face-ai",
+          confidence: profile.liveness_score
+            ? Number((profile.liveness_score / 100).toFixed(2))
+            : undefined,
+        };
+        setStoredUser(verifiedProfile);
+        upsertUserVerification({
+          id: userId,
+          name: verifiedProfile.name,
+          email: verifiedProfile.email,
+          phone: verifiedProfile.phone,
+          verifiedStatus: "verified",
+          livenessScore: profile.liveness_score ?? 95,
+        });
+        router.replace("/app");
+        router.refresh();
+        return;
+      }
+
+      // Otherwise require profile completion + 3-blink face verification
+      if (profile?.full_name || metaFullName) {
+        setFullName(profile?.full_name || metaFullName || "");
+      }
+      if (profile?.phone) setPhone(profile.phone);
+      if (profile?.organization) setOrganization(profile.organization);
+
+      setStep("profile");
+    },
+    [router]
+  );
+
+  // Check existing Supabase session on mount
+  useEffect(() => {
+    let active = true;
+    async function checkSession() {
+      try {
+        const supabase = createClient();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+
+        if (!active) return;
+        if (user && user.email) {
+          await routeAuthenticatedUser(
+            user.id,
+            user.email,
+            typeof user.user_metadata?.full_name === "string"
+              ? user.user_metadata.full_name
+              : undefined
+          );
+        }
+      } catch {
+        // Unauthenticated or env not yet configured
+      } finally {
+        if (active) setIsCheckingSession(false);
+      }
+    }
+
+    checkSession();
+    return () => {
+      active = false;
+    };
+  }, [routeAuthenticatedUser]);
+
   const appendDebugEvent = useCallback(
     (message: string, type: DebugEventLog["type"] = "info") => {
       const time = new Date().toLocaleTimeString([], {
@@ -278,7 +371,6 @@ export default function LoginPage() {
     []
   );
 
-  // Persist mathematical telemetry log (never stores images)
   const logVerificationOutcome = useCallback(
     (params: {
       passed: boolean;
@@ -296,7 +388,7 @@ export default function LoginPage() {
           : 42;
 
       recordVerificationAttempt({
-        userId: email.trim().toLowerCase() || "usr-aditi-01",
+        userId: authUserId || authUserEmail || "anonymous",
         challengeType: params.challengeType || "composite",
         earThreshold: movingThreshold,
         peakEAR: peakEarRef.current,
@@ -315,10 +407,9 @@ export default function LoginPage() {
         params.passed ? "pass" : "fail"
       );
     },
-    [appendDebugEvent, email, movingThreshold]
+    [appendDebugEvent, authUserEmail, authUserId, movingThreshold]
   );
 
-  // Clean up camera stream and timers
   const stopCameraStream = useCallback(() => {
     if (detectionIntervalRef.current) {
       clearInterval(detectionIntervalRef.current);
@@ -343,10 +434,11 @@ export default function LoginPage() {
     };
   }, [stopCameraStream]);
 
-  // Step 1: Handle Credentials Submission
-  const handleCredentialsSubmit = (e: React.FormEvent) => {
+  // Step 1: Real Supabase Email + Password Sign In / Sign Up
+  const handleCredentialsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    setInfoBanner(null);
 
     const trimmedName = fullName.trim();
     const trimmedEmail = email.trim().toLowerCase();
@@ -364,7 +456,7 @@ export default function LoginPage() {
     if (!emailRegex.test(trimmedEmail)) {
       setFormError(
         language === "hi"
-          ? "कृपया एक मान्य कॉलेज या कॉर्पोरेट ईमेल दर्ज करें।"
+          ? "कृपया एक मान्य ईमेल पता दर्ज करें।"
           : "Please enter a valid email address."
       );
       return;
@@ -379,17 +471,191 @@ export default function LoginPage() {
       return;
     }
 
-    const freshChallenges = buildRandomizedChallenges();
-    setChallenges(freshChallenges);
-    challengesRef.current = freshChallenges;
-    setChallengeIndex(0);
-    challengeIndexRef.current = 0;
-    setChallengeCountdown(freshChallenges[0].durationSec);
-    challengeRemainingRef.current = freshChallenges[0].durationSec;
-    setStep("camera");
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    if (
+      !supabaseUrl ||
+      !supabaseKey ||
+      supabaseUrl.includes("aapka_project_url") ||
+      supabaseKey.includes("sb_publishable_aapki_key")
+    ) {
+      console.error("[SaheliMile Auth] Placeholder or missing Supabase env vars:", {
+        hasUrl: Boolean(supabaseUrl),
+        urlPreview: supabaseUrl ? supabaseUrl.slice(0, 40) : null,
+        hasKey: Boolean(supabaseKey),
+      });
+      setFormError(
+        language === "hi"
+          ? ".env.local में अभी भी प्लेसहोल्डर Supabase URL/Key है। कृपया असली प्रोजेक्ट URL और Publishable Key डालकर npm run dev दोबारा चलाएं।"
+          : "Supabase is still using placeholder credentials in .env.local (aapka_project_url / sb_publishable_aapki_key). Replace them with your real Project URL and Publishable Key, then restart npm run dev."
+      );
+      return;
+    }
+
+    setIsSubmittingAuth(true);
+    try {
+      const supabase = createClient();
+
+      if (authMode === "signin") {
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: trimmedEmail,
+          password,
+        });
+
+        if (error) {
+          console.error("[SaheliMile Auth] signInWithPassword failed:", {
+            name: error.name,
+            message: error.message,
+            status: error.status,
+            code: error.code,
+          });
+          setFormError(
+            error.status
+              ? `${error.message} (status ${error.status})`
+              : error.message
+          );
+          return;
+        }
+
+        if (data.user) {
+          await routeAuthenticatedUser(
+            data.user.id,
+            data.user.email || trimmedEmail,
+            typeof data.user.user_metadata?.full_name === "string"
+              ? data.user.user_metadata.full_name
+              : undefined
+          );
+        }
+      } else {
+        const { data, error } = await supabase.auth.signUp({
+          email: trimmedEmail,
+          password,
+          options: {
+            data: {
+              full_name: trimmedName,
+            },
+          },
+        });
+
+        if (error) {
+          console.error("[SaheliMile Auth] signUp failed:", {
+            name: error.name,
+            message: error.message,
+            status: error.status,
+            code: error.code,
+          });
+          setFormError(
+            error.status
+              ? `${error.message} (status ${error.status})`
+              : error.message
+          );
+          return;
+        }
+
+        if (data.user && !data.session) {
+          setInfoBanner(
+            language === "hi"
+              ? "खाता बन गया! कृपया अपना ईमेल सत्यापित करें और फिर साइन इन करें।"
+              : "Account created! Please check your email to confirm your account, then sign in."
+          );
+          setAuthMode("signin");
+          return;
+        }
+
+        if (data.user && data.session) {
+          await upsertUserProfile(supabase, {
+            id: data.user.id,
+            email: data.user.email || trimmedEmail,
+            full_name: trimmedName,
+            is_verified: false,
+          });
+          await routeAuthenticatedUser(
+            data.user.id,
+            data.user.email || trimmedEmail,
+            trimmedName
+          );
+        }
+      }
+    } catch (err) {
+      console.error("[SaheliMile Auth] Unexpected auth exception:", err);
+      const rawMessage =
+        err instanceof Error
+          ? err.message
+          : "Authentication failed. Please check your Supabase configuration.";
+      const isNetworkFailure = rawMessage.toLowerCase().includes("failed to fetch");
+      setFormError(
+        isNetworkFailure
+          ? `${rawMessage} — Could not reach ${supabaseUrl}. Verify NEXT_PUBLIC_SUPABASE_URL in .env.local (no quotes or trailing slash) and restart npm run dev.`
+          : rawMessage
+      );
+    } finally {
+      setIsSubmittingAuth(false);
+    }
   };
 
-  // Sample video luminance to proactively detect poor lighting
+  // Step 2: Profile Completion Submit -> Save unverified profile and proceed to 3-blink camera
+  const handleProfileSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    if (fullName.trim().length < 2) {
+      setFormError(
+        language === "hi"
+          ? "कृपया अपना पूरा नाम दर्ज करें।"
+          : "Please enter your full name."
+      );
+      return;
+    }
+
+    setIsSavingProfile(true);
+    try {
+      const supabase = createClient();
+      if (authUserId) {
+        const result = await upsertUserProfile(supabase, {
+          id: authUserId,
+          email: authUserEmail || email.trim().toLowerCase(),
+          full_name: fullName.trim(),
+          phone: phone.trim() || null,
+          organization: organization.trim() || null,
+          is_verified: false,
+        });
+        if (!result.ok && result.errorMessage) {
+          setFormError(result.errorMessage);
+          return;
+        }
+      }
+
+      const freshChallenges = buildRandomizedChallenges();
+      setChallenges(freshChallenges);
+      challengesRef.current = freshChallenges;
+      setChallengeIndex(0);
+      challengeIndexRef.current = 0;
+      setChallengeCountdown(freshChallenges[0].durationSec);
+      challengeRemainingRef.current = freshChallenges[0].durationSec;
+      setStep("camera");
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Could not save profile."
+      );
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    stopCameraStream();
+    try {
+      const supabase = createClient();
+      await supabase.auth.signOut();
+    } catch {
+      // ignore
+    }
+    clearStoredUser();
+    setAuthUserId("");
+    setAuthUserEmail("");
+    setStep("credentials");
+  };
+
   const checkVideoLowLight = (video: HTMLVideoElement): boolean => {
     try {
       if (!luminanceCanvasRef.current) {
@@ -407,14 +673,13 @@ export default function LoginPage() {
       for (let i = 0; i < frame.length; i += 4) {
         totalLum += 0.299 * frame[i] + 0.587 * frame[i + 1] + 0.114 * frame[i + 2];
       }
-      const avgLum = totalLum / (frame.length / 4);
-      return avgLum < 38;
+      return totalLum / (frame.length / 4) < 38;
     } catch {
       return false;
     }
   };
 
-  // Real-time Detection Loop with Randomized Liveness Challenges & Telemetry
+  // Real-time Detection Loop with Randomized Liveness Challenges & Supabase Profile Verification
   const startDetectionLoop = useCallback(
     (faceapi: typeof import("@vladmandic/face-api")) => {
       if (detectionIntervalRef.current) clearInterval(detectionIntervalRef.current);
@@ -455,7 +720,6 @@ export default function LoginPage() {
           }
           lastFrameTimeRef.current = nowMs;
 
-          // Edge case: Multiple faces in frame
           if (allDetections.length > 1) {
             setFaceStatus("multiple_faces");
             setDiagnosticText({
@@ -466,7 +730,6 @@ export default function LoginPage() {
             return;
           }
 
-          // Edge case: No face in frame or poor lighting
           if (allDetections.length === 0) {
             missedFramesRef.current += 1;
             const isDim =
@@ -494,7 +757,6 @@ export default function LoginPage() {
           const detection = allDetections[0];
           missedFramesRef.current = 0;
 
-          // Push gender sample to 5-frame smoothing window
           genderHistoryRef.current.push({
             gender: detection.gender,
             probability: detection.genderProbability,
@@ -520,7 +782,6 @@ export default function LoginPage() {
           const femaleConfidencePct = Math.round(avgFemaleProb * 100);
           setConfidenceScore(femaleConfidencePct);
 
-          // Explicit male rejection rule across 5 smoothed frames
           if (frames.length >= 5 && avgMaleProb >= 0.72) {
             setFaceStatus("rejected_male");
             setDiagnosticText({
@@ -558,7 +819,6 @@ export default function LoginPage() {
             peakEarRef.current = Math.max(peakEarRef.current, avgEar);
             minEarRef.current = Math.min(minEarRef.current, avgEar);
 
-            // Moving adaptive EAR threshold (82% of recent open-eye baseline, clamped 0.21-0.25)
             earHistoryRef.current.push(avgEar);
             if (earHistoryRef.current.length > 20) earHistoryRef.current.shift();
             const sortedEar = [...earHistoryRef.current].sort((a, b) => b - a);
@@ -574,7 +834,6 @@ export default function LoginPage() {
             const now = Date.now();
             let holdDurationCompleted = false;
 
-            // Track blink transitions + hold blink duration
             if (!eyesClosedRef.current && avgEar < adaptiveThresh) {
               eyesClosedRef.current = true;
               eyesClosedStartRef.current = now;
@@ -611,7 +870,7 @@ export default function LoginPage() {
 
             if (activeChallenge && isFemaleVerified) {
               if (activeChallenge.id === "blink") {
-                challengeSatisfied = blinkCountRef.current >= 2;
+                challengeSatisfied = blinkCountRef.current >= 3;
               } else if (activeChallenge.id === "hold_blink") {
                 challengeSatisfied = holdDurationCompleted;
               } else if (activeChallenge.id === "head_turn_left") {
@@ -632,11 +891,10 @@ export default function LoginPage() {
                 challengeRemainingRef.current = nextSec;
                 setChallengeCountdown(nextSec);
               } else {
-                // BOTH LIVENESS CHALLENGES PASSED!
                 setFaceStatus("verified");
                 setDiagnosticText({
-                  en: `Verified Female Commuter (${femaleConfidencePct}%) • Unlocking...`,
-                  hi: `महिला सत्यापन पूर्ण (${femaleConfidencePct}%) • सहेलीमाइल खुल रहा है...`,
+                  en: `Verified Female Commuter (${femaleConfidencePct}%) • Saving profile...`,
+                  hi: `महिला सत्यापन पूर्ण (${femaleConfidencePct}%) • प्रोफ़ाइल सहेजी जा रही है...`,
                 });
                 logVerificationOutcome({
                   passed: true,
@@ -645,19 +903,37 @@ export default function LoginPage() {
                 });
                 stopCameraStream();
 
-                const resolvedName = fullName.trim() || "Aditi Rao";
-                const resolvedEmail = email.trim() || "aditi.rao@manit.ac.in";
+                const resolvedName = fullName.trim() || "Verified Commuter";
+                const resolvedEmail = authUserEmail || email.trim().toLowerCase();
+                const verifiedAt = new Date().toISOString();
+
+                const supabase = createClient();
+                await upsertUserProfile(supabase, {
+                  id: authUserId,
+                  email: resolvedEmail,
+                  full_name: resolvedName,
+                  phone: phone.trim() || null,
+                  organization: organization.trim() || null,
+                  is_verified: true,
+                  liveness_score: femaleConfidencePct,
+                  verified_at: verifiedAt,
+                });
 
                 upsertUserVerification({
+                  id: authUserId,
                   name: resolvedName,
                   email: resolvedEmail,
+                  phone: phone.trim() || undefined,
                   verifiedStatus: "verified",
                   livenessScore: femaleConfidencePct,
                 });
 
                 const user: UserProfile = {
+                  id: authUserId,
                   name: resolvedName,
                   email: resolvedEmail,
+                  phone: phone.trim() || undefined,
+                  organization: organization.trim() || undefined,
                   gender: "female",
                   verified: true,
                   verifiedAt: new Date().toLocaleTimeString([], {
@@ -666,21 +942,23 @@ export default function LoginPage() {
                   }),
                   verificationMethod: "face-ai",
                   confidence: Number(avgFemaleProb.toFixed(2)),
-                  avatarUrl:
-                    "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
-                  organization: "MANIT Bhopal (Computer Science)",
                 };
                 setStoredUser(user);
 
                 setTimeout(() => {
-                  router.push("/app");
-                }, 1300);
+                  router.replace("/app");
+                  router.refresh();
+                }, 1100);
               }
             } else if (activeChallenge) {
               if (isFemaleVerified) {
+                const blinkProgress =
+                  activeChallenge.id === "blink"
+                    ? ` (${Math.min(3, blinkCountRef.current)}/3)`
+                    : "";
                 setDiagnosticText({
-                  en: `Step ${challengeIndexRef.current + 1}/${challengesRef.current.length}: ${activeChallenge.titleEn} (${challengeRemainingRef.current}s)`,
-                  hi: `चरण ${challengeIndexRef.current + 1}/${challengesRef.current.length}: ${activeChallenge.titleHi} (${challengeRemainingRef.current}s)`,
+                  en: `${activeChallenge.titleEn}${blinkProgress} • ${challengeRemainingRef.current}s`,
+                  hi: `${activeChallenge.titleHi}${blinkProgress} • ${challengeRemainingRef.current}s`,
                 });
               } else {
                 setDiagnosticText({
@@ -695,10 +973,20 @@ export default function LoginPage() {
         }
       }, 120);
     },
-    [appendDebugEvent, email, fullName, logVerificationOutcome, router, stopCameraStream]
+    [
+      appendDebugEvent,
+      authUserEmail,
+      authUserId,
+      email,
+      fullName,
+      logVerificationOutcome,
+      organization,
+      phone,
+      router,
+      stopCameraStream,
+    ]
   );
 
-  // Start front camera and detection loop
   const startCamera = useCallback(
     async (faceapi: typeof import("@vladmandic/face-api")) => {
       try {
@@ -731,50 +1019,35 @@ export default function LoginPage() {
         console.error("Camera access error:", err);
         setFaceStatus("camera_error");
         setDiagnosticText({
-          en: "Camera permission denied or no webcam found",
-          hi: "कैमरा अनुमति अस्वीकृत हुई या वेबकैम उपलब्ध नहीं",
+          en: "Camera permission denied or unavailable",
+          hi: "कैमरा अनुमति अस्वीकृत हुई या उपलब्ध नहीं",
         });
-        setShowLowLightBypass(true);
         appendDebugEvent("Camera access denied/unavailable", "warn");
       }
     },
     [appendDebugEvent, startDetectionLoop]
   );
 
-  // Step 2: Initialize Face-API Models & Camera
+  // Step 3: Initialize Face-API Models & Camera
   useEffect(() => {
     if (step !== "camera") return;
 
     let isMounted = true;
     attemptLoggedRef.current = false;
-    queueMicrotask(() => {
-      if (!isMounted) return;
-      setElapsedSeconds(0);
-      setShowLowLightBypass(false);
-    });
 
-    // Per-second timer for Challenge Countdown + 10-second low-light fallback
     cameraTimerRef.current = setInterval(() => {
-      setElapsedSeconds((prev) => {
-        const next = prev + 1;
-        if (next >= 10) setShowLowLightBypass(true);
-        return next;
-      });
-
       if (faceStatusRef.current === "detecting" || faceStatusRef.current === "align") {
         challengeRemainingRef.current -= 1;
         setChallengeCountdown(Math.max(0, challengeRemainingRef.current));
 
         if (challengeRemainingRef.current <= 0) {
-          // Reset challenge countdown and log timeout attempt cleanly
           const currentChal = challengesRef.current[challengeIndexRef.current];
           appendDebugEvent(
             `Challenge window expired (${currentChal?.titleEn || "liveness"}) — retrying`,
             "warn"
           );
-          challengeRemainingRef.current = currentChal?.durationSec || 8;
+          challengeRemainingRef.current = currentChal?.durationSec || 10;
           setChallengeCountdown(challengeRemainingRef.current);
-          setShowLowLightBypass(true);
         }
       }
     }, 1000);
@@ -783,7 +1056,7 @@ export default function LoginPage() {
       try {
         setFaceStatus("loading_model");
         setDiagnosticText({
-          en: "Loading AI Vision Models (/public/models)...",
+          en: "Loading AI Vision Models...",
           hi: "AI विज़न मॉडल लोड हो रहा है...",
         });
 
@@ -809,8 +1082,7 @@ export default function LoginPage() {
             faceapi.nets.ageGenderNet.loadFromUri("/models"),
           ]);
           appendDebugEvent("Loaded AI weights from /public/models", "pass");
-        } catch (localErr) {
-          console.warn("Local model load failed, falling back to CDN:", localErr);
+        } catch {
           await Promise.all([
             faceapi.nets.tinyFaceDetector.loadFromUri(
               "https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/"
@@ -822,7 +1094,7 @@ export default function LoginPage() {
               "https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/"
             ),
           ]);
-          appendDebugEvent("Loaded AI weights from jsDelivr CDN", "info");
+          appendDebugEvent("Loaded AI weights from CDN", "info");
         }
 
         if (!isMounted) return;
@@ -835,7 +1107,6 @@ export default function LoginPage() {
             en: "Camera unavailable or blocked",
             hi: "कैमरा उपलब्ध नहीं है या अनुमति अस्वीकृत है",
           });
-          setShowLowLightBypass(true);
         }
       }
     }
@@ -848,7 +1119,6 @@ export default function LoginPage() {
     };
   }, [step, appendDebugEvent, startCamera, stopCameraStream]);
 
-  // Retry randomized challenges
   const handleReshuffleChallenges = () => {
     const next = buildRandomizedChallenges();
     setChallenges(next);
@@ -863,65 +1133,26 @@ export default function LoginPage() {
     appendDebugEvent("Randomized active liveness challenge refreshed", "info");
   };
 
-  // Secondary Fallback: Verify via Institutional Student/Corporate ID
-  const handleInstitutionalIdVerify = () => {
-    stopCameraStream();
-    const resolvedName = fullName.trim() || "Aditi Rao";
-    const resolvedEmail = email.trim() || "aditi.rao@manit.ac.in";
-
-    upsertUserVerification({
-      name: resolvedName,
-      email: resolvedEmail,
-      verifiedStatus: "verified",
-      livenessScore: 98,
-    });
-
-    const instUser: UserProfile = {
-      name: resolvedName,
-      email: resolvedEmail,
-      gender: "female",
-      verified: true,
-      verifiedAt: "Verified via College ID",
-      verificationMethod: "institutional-id",
-      confidence: 0.98,
-      avatarUrl:
-        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
-      organization: "MANIT Bhopal (Verified Student ID)",
-    };
-    setStoredUser(instUser);
-    router.push("/app");
-  };
-
-  // Fallback: Judge Demo Access (Bypasses camera for evaluators without webcam)
-  const handleJudgeDemoBypass = () => {
-    stopCameraStream();
-    const demoUser: UserProfile = {
-      ...DEMO_VERIFIED_USER,
-      name: fullName.trim() || DEMO_VERIFIED_USER.name,
-      email: email.trim() || DEMO_VERIFIED_USER.email,
-    };
-    upsertUserVerification({
-      name: demoUser.name,
-      email: demoUser.email,
-      verifiedStatus: "verified",
-      livenessScore: 96,
-    });
-    setStoredUser(demoUser);
-    router.push("/app");
-  };
-
   const activeChallenge = challenges[challengeIndex] || challenges[0];
+
+  if (isCheckingSession) {
+    return (
+      <div className="min-h-screen bg-[#FFFBEB] flex items-center justify-center">
+        <Loader2 className="w-7 h-7 animate-spin text-[#0D9488]" />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#FFFBEB] text-[#0F172A] flex flex-col justify-between selection:bg-[#0D9488]/20 selection:text-[#0D9488]">
-      {/* Top Bar with Language Switcher & Home Link */}
+      {/* Top Bar */}
       <div className="max-w-md w-full mx-auto px-4 pt-6 pb-2 flex items-center justify-between">
         <Link
           href="/"
           className="flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-teal-700 transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>{language === "hi" ? "वापस मुख्य पृष्ठ" : "Back to Home"}</span>
+          <span>{language === "hi" ? "मुख्य पृष्ठ" : "Home"}</span>
         </Link>
 
         <div className="flex items-center gap-2">
@@ -934,24 +1165,19 @@ export default function LoginPage() {
             <span>{language === "hi" ? "गोपनीयता" : "Privacy"}</span>
           </button>
 
-          {/* Bilingual EN | हिंदी Switcher */}
-          <div className="flex items-center bg-white/80 rounded-full p-0.5 border border-amber-200 shadow-xs">
+          <div className="flex items-center bg-white/80 rounded-full p-0.5 border border-amber-200">
             <button
               onClick={() => setLanguage("en")}
-              className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
-                language === "en"
-                  ? "bg-[#0D9488] text-white shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
+              className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors cursor-pointer ${
+                language === "en" ? "bg-[#0D9488] text-white" : "text-slate-600"
               }`}
             >
               EN
             </button>
             <button
               onClick={() => setLanguage("hi")}
-              className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
-                language === "hi"
-                  ? "bg-[#0D9488] text-white shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
+              className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors cursor-pointer ${
+                language === "hi" ? "bg-[#0D9488] text-white" : "text-slate-600"
               }`}
             >
               हिंदी
@@ -960,12 +1186,12 @@ export default function LoginPage() {
         </div>
       </div>
 
-      {/* Main Authentication Container */}
+      {/* Main Card */}
       <main className="max-w-md w-full mx-auto px-4 py-4 flex-1 flex flex-col justify-center">
-        <div className="bg-white rounded-3xl p-6 sm:p-7 shadow-xl border border-amber-200/80 space-y-4">
+        <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200/80 space-y-5">
           {/* Brand Header */}
           <div className="text-center space-y-1">
-            <div className="w-12 h-12 rounded-2xl bg-[#0D9488] text-white mx-auto flex items-center justify-center font-extrabold text-2xl shadow-md shadow-teal-900/15 overflow-hidden">
+            <div className="w-12 h-12 rounded-2xl bg-[#0D9488] mx-auto overflow-hidden border border-slate-200">
               <img src="/icon-192.png" alt="SaheliMile" className="w-full h-full object-cover" />
             </div>
             <h2 className="text-xl font-black text-slate-900 tracking-tight">
@@ -976,71 +1202,53 @@ export default function LoginPage() {
             </p>
           </div>
 
-          {/* Stepper Indicator */}
-          <div className="flex items-center justify-center gap-2 pt-1 pb-1">
-            <div
-              className={`flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full transition-all ${
-                step === "credentials"
-                  ? "bg-teal-50 text-teal-800 border border-teal-300"
-                  : "bg-slate-100 text-slate-400"
-              }`}
-            >
-              <span className="w-4 h-4 rounded-full bg-[#0D9488] text-white text-[10px] flex items-center justify-center font-black">
-                1
-              </span>
-              <span>{language === "hi" ? "खाता विवरण" : "Credentials"}</span>
+          {infoBanner && (
+            <div className="p-3 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-xs font-semibold flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 text-[#0D9488] flex-shrink-0 mt-0.5" />
+              <span>{infoBanner}</span>
             </div>
+          )}
 
-            <div className="w-6 h-0.5 bg-slate-200" />
-
-            <div
-              className={`flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full transition-all ${
-                step === "camera"
-                  ? "bg-teal-50 text-teal-800 border border-teal-300"
-                  : "bg-slate-100 text-slate-400"
-              }`}
-            >
-              <span className="w-4 h-4 rounded-full bg-[#0D9488] text-white text-[10px] flex items-center justify-center font-black">
-                2
-              </span>
-              <span>{language === "hi" ? "सक्रिय लाइवनेस AI" : "Active Liveness AI"}</span>
+          {formError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+              <span>{formError}</span>
             </div>
-          </div>
+          )}
 
-          {/* ================= STEP 1: CREDENTIALS FORM ================= */}
+          {/* ================= STEP 1: SUPABASE AUTH CREDENTIALS ================= */}
           {step === "credentials" && (
             <div className="space-y-4">
               <div className="flex bg-slate-100 p-1 rounded-2xl border border-slate-200 text-xs font-bold">
                 <button
                   type="button"
-                  onClick={() => setAuthMode("signup")}
-                  className={`flex-1 py-2 rounded-xl transition-all cursor-pointer ${
-                    authMode === "signup"
-                      ? "bg-white text-slate-900 shadow-sm font-extrabold"
-                      : "text-slate-500 hover:text-slate-800"
-                  }`}
-                >
-                  {t("createAccountTab")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAuthMode("signin")}
+                  onClick={() => {
+                    setFormError(null);
+                    setAuthMode("signin");
+                  }}
                   className={`flex-1 py-2 rounded-xl transition-all cursor-pointer ${
                     authMode === "signin"
-                      ? "bg-white text-slate-900 shadow-sm font-extrabold"
+                      ? "bg-white text-slate-900 shadow-xs font-extrabold"
                       : "text-slate-500 hover:text-slate-800"
                   }`}
                 >
                   {t("signInTab")}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormError(null);
+                    setAuthMode("signup");
+                  }}
+                  className={`flex-1 py-2 rounded-xl transition-all cursor-pointer ${
+                    authMode === "signup"
+                      ? "bg-white text-slate-900 shadow-xs font-extrabold"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  {t("createAccountTab")}
+                </button>
               </div>
-
-              {formError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0" />
-                  <span>{formError}</span>
-                </div>
-              )}
 
               <form onSubmit={handleCredentialsSubmit} className="space-y-3.5">
                 {authMode === "signup" && (
@@ -1055,7 +1263,7 @@ export default function LoginPage() {
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         placeholder={t("fullNamePlaceholder")}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pl-9 pr-3 text-xs font-bold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pl-9 pr-3 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
                       />
                       <User className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                     </div>
@@ -1073,7 +1281,7 @@ export default function LoginPage() {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder={t("emailPlaceholder")}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pl-9 pr-3 text-xs font-bold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pl-9 pr-3 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
                     />
                     <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                   </div>
@@ -1090,45 +1298,133 @@ export default function LoginPage() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={t("passwordPlaceholder")}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pl-9 pr-9 text-xs font-bold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pl-9 pr-9 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
                     />
                     <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      aria-label="Toggle password visibility"
                     >
-                      {showPassword ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
                 </div>
 
-                <div className="p-3 bg-teal-50/70 rounded-2xl border border-teal-100 flex items-start gap-2 text-[10px] text-teal-900 leading-relaxed">
-                  <ShieldCheck className="w-4 h-4 text-[#0D9488] flex-shrink-0 mt-0.5" />
-                  <span>
-                    <strong>Randomized Active Liveness:</strong> Step 2 uses randomized EAR blink + head-pose challenges on-device. Zero facial imagery is stored.
-                  </span>
-                </div>
-
                 <button
                   type="submit"
-                  className="w-full py-3.5 px-4 bg-[#0D9488] hover:bg-[#0f766e] text-white font-extrabold text-xs rounded-2xl shadow-lg shadow-teal-900/15 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                  disabled={isSubmittingAuth}
+                  className="w-full py-3.5 px-4 bg-[#0D9488] hover:bg-[#0f766e] disabled:opacity-60 text-white font-bold text-xs rounded-2xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <span>{t("continueToVerifyBtn")}</span>
-                  <ArrowRight className="w-4 h-4" />
+                  {isSubmittingAuth ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <>
+                      <span>
+                        {authMode === "signin" ? t("signInTab") : t("createAccountTab")}
+                      </span>
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
                 </button>
               </form>
             </div>
           )}
 
-          {/* ================= STEP 2: ACTIVE LIVENESS CAMERA ================= */}
+          {/* ================= STEP 2: COMPLETE PROFILE BEFORE 3-BLINK VERIFICATION ================= */}
+          {step === "profile" && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#0D9488]">
+                    Step 1 of 2 • Verification Required
+                  </span>
+                  <h3 className="text-base font-black text-slate-900">
+                    Complete Your Profile
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="text-[11px] font-bold text-slate-500 hover:text-rose-700 flex items-center gap-1 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+
+              <form onSubmit={handleProfileSubmit} className="space-y-3.5">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-700 block">
+                    {t("fullNameLabel")} *
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      required
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder={t("fullNamePlaceholder")}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pl-9 pr-3 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    />
+                    <User className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-700 block">
+                    Phone Number
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="+91 98XXXXXXXX"
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pl-9 pr-3 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    />
+                    <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-700 block">
+                    College / Workplace
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={organization}
+                      onChange={(e) => setOrganization(e.target.value)}
+                      placeholder="University or organization name"
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pl-9 pr-3 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    />
+                    <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSavingProfile}
+                  className="w-full py-3.5 px-4 bg-[#0D9488] hover:bg-[#0f766e] disabled:opacity-60 text-white font-bold text-xs rounded-2xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {isSavingProfile ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <>
+                      <span>Proceed to 3-Blink Verification</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+              </form>
+            </div>
+          )}
+
+          {/* ================= STEP 3: MANDATORY 3-BLINK ACTIVE LIVENESS CAMERA ================= */}
           {step === "camera" && (
             <div className="space-y-5">
-              {/* Calm Challenge Prompt Header + Debug Icon Toggle */}
               <div className="flex items-start justify-between gap-2">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2 text-[11px] font-bold text-[#0D9488]">
@@ -1170,7 +1466,7 @@ export default function LoginPage() {
                 </div>
               </div>
 
-              {/* Centered Clean Camera Frame */}
+              {/* Centered Camera Frame */}
               <div className="relative mx-auto w-56 h-56 flex items-center justify-center">
                 <div
                   className={`absolute inset-0 rounded-full transition-all duration-300 ${
@@ -1227,7 +1523,7 @@ export default function LoginPage() {
                 </div>
               </div>
 
-              {/* Subtle Step Dots + Minimal Status Line */}
+              {/* Progress Dots & Active Status */}
               <div className="text-center space-y-2">
                 <div className="flex items-center justify-center gap-2">
                   {challenges.map((chal, idx) => {
@@ -1252,7 +1548,6 @@ export default function LoginPage() {
                 </p>
               </div>
 
-              {/* Edge-Case Alerts (Only when triggered) */}
               {faceStatus === "multiple_faces" && (
                 <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-2">
                   <Users className="w-4 h-4 text-amber-600 flex-shrink-0" />
@@ -1272,15 +1567,14 @@ export default function LoginPage() {
                   <p className="text-xs font-semibold text-rose-900">{t("exclusiveWomenNotice")}</p>
                   <button
                     type="button"
-                    onClick={() => setStep("credentials")}
+                    onClick={handleSignOut}
                     className="text-xs font-bold text-rose-700 underline cursor-pointer"
                   >
-                    Back to Login
+                    Sign Out
                   </button>
                 </div>
               )}
 
-              {/* Hidden by Default: Developer / Viva Debug Panel */}
               {showDebugPanel && (
                 <div className="p-3.5 rounded-2xl bg-slate-950 text-slate-200 font-mono text-[10px] space-y-2.5 border border-slate-800">
                   <div className="grid grid-cols-2 gap-1.5">
@@ -1369,29 +1663,17 @@ export default function LoginPage() {
                 </div>
               )}
 
-              {/* Subtle 10s Fallback */}
-              {showLowLightBypass && (
-                <button
-                  type="button"
-                  onClick={handleInstitutionalIdVerify}
-                  className="w-full py-2.5 px-3 bg-amber-50 hover:bg-amber-100/80 text-amber-900 border border-amber-200 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <GraduationCap className="w-4 h-4 text-[#F97316]" />
-                  <span>{t("verifyViaIdBtn")}</span>
-                </button>
-              )}
-
               <div className="flex items-center justify-between pt-1">
                 <button
                   type="button"
                   onClick={() => {
                     stopCameraStream();
-                    setStep("credentials");
+                    setStep("profile");
                   }}
                   className="text-xs font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1 cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>{language === "hi" ? "वापस" : "Back"}</span>
+                  <span>{language === "hi" ? "प्रोफ़ाइल संपादित करें" : "Edit Profile"}</span>
                 </button>
 
                 {faceStatus === "camera_error" && hasLoadedModels && (
@@ -1408,23 +1690,11 @@ export default function LoginPage() {
               </div>
             </div>
           )}
-
-          {/* Subtle Bottom Demo Access */}
-          <div className="pt-3 border-t border-slate-100 text-center">
-            <button
-              type="button"
-              onClick={handleJudgeDemoBypass}
-              className="text-[11px] font-bold text-[#0D9488] hover:underline cursor-pointer inline-flex items-center gap-1"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-[#F97316]" />
-              <span>{t("judgeDemoBypass")}</span>
-            </button>
-          </div>
         </div>
       </main>
 
       <footer className="max-w-md w-full mx-auto px-4 py-4 text-center text-[11px] text-slate-400">
-        On-device AI only • Zero images stored
+        Supabase Auth • On-device 3-Blink AI Verification
       </footer>
 
       <PrivacyEthicsModal

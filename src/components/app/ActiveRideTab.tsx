@@ -6,7 +6,6 @@ import { CoRiderMatch, TransitHub, CommuteDestination, DriverTrustProfile, Coord
 import { ScoredRouteOption } from "@/lib/db/schema";
 import { logAutoReview } from "@/lib/ledger";
 import {
-  PILOT_MATCHED_RIDERS,
   PILOT_TRANSIT_HUBS,
   PILOT_DESTINATIONS,
   PILOT_DRIVERS,
@@ -17,6 +16,7 @@ import {
   interpolateWaypoints,
 } from "@/lib/geo/haversine";
 import { startCommuteSession, updateCommuteSessionStatus } from "@/services/commuteService";
+import { createClient } from "@/utils/supabase/client";
 import LeafletMap from "@/components/map/LeafletMap";
 import PostRideRouteFeedbackModal from "./PostRideRouteFeedbackModal";
 import {
@@ -49,7 +49,8 @@ interface ActiveRideTabProps {
   currentDest?: CommuteDestination | null;
   currentDriver?: DriverTrustProfile | null;
   selectedRoute?: ScoredRouteOption | null;
-  isDemoVivaMode?: boolean;
+  currentUserId?: string;
+  currentUserName?: string;
   onTelemetryChange?: (telemetry: {
     rideId: string;
     routeName: string;
@@ -73,17 +74,22 @@ export default function ActiveRideTab({
   currentDest,
   currentDriver,
   selectedRoute,
+  currentUserId,
+  currentUserName,
   onTelemetryChange,
 }: ActiveRideTabProps) {
   const { language, t } = useLanguage();
 
-  const rider = currentMatch || PILOT_MATCHED_RIDERS[0];
+  const rider = currentMatch || null;
   const hub = currentHub || PILOT_TRANSIT_HUBS[0];
   const dest = currentDest || PILOT_DESTINATIONS[0];
   const driver = currentDriver || PILOT_DRIVERS[0];
+  const effectiveFare = rider ? rider.sharedFare : dest.estimatedSoloFare;
 
   const [rideId] = useState<string>(() => `ride-${Date.now().toString().slice(-5)}`);
-  const [stage, setStage] = useState<"shared-active" | "solo-guardian" | "home-safe">("shared-active");
+  const [stage, setStage] = useState<"shared-active" | "solo-guardian" | "home-safe">(() =>
+    rider ? "shared-active" : "solo-guardian"
+  );
   const [copiedLink, setCopiedLink] = useState(false);
   const [handoverTimestamp, setHandoverTimestamp] = useState("09:42 PM");
   const [showDriverCard, setShowDriverCard] = useState(false);
@@ -120,15 +126,42 @@ export default function ActiveRideTab({
   );
 
   useEffect(() => {
+    const uid = currentUserId || "verified-commuter";
     startCommuteSession({
       rideId,
-      userId: "usr-aditi-01",
-      matchedCoCommuters: [rider.name],
+      userId: uid,
+      matchedCoCommuters: rider ? [rider.name] : [],
       source: { name: hub.shortName || hub.name, coordinates: hub.coordinates },
       destination: { name: dest.name, coordinates: dest.coordinates },
       selectedRouteId: selectedRoute?.routeId || "route-1",
       safetyScore: selectedRoute?.safetyScore || 88,
     });
+
+    // Best-effort broadcast to Supabase commute_sessions for real co-rider matching
+    async function broadcastSession() {
+      try {
+        if (!currentUserId) return;
+        const supabase = createClient();
+        await supabase.from("commute_sessions").upsert(
+          {
+            ride_id: rideId,
+            user_id: currentUserId,
+            source_name: hub.shortName || hub.name,
+            source_lat: hub.coordinates.lat,
+            source_lng: hub.coordinates.lng,
+            dest_name: dest.name,
+            dest_lat: dest.coordinates.lat,
+            dest_lng: dest.coordinates.lng,
+            status: "active",
+            started_at: new Date().toISOString(),
+          },
+          { onConflict: "ride_id" }
+        );
+      } catch {
+        // Offline or schema not created yet
+      }
+    }
+    broadcastSession();
   }, [rideId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -249,6 +282,7 @@ export default function ActiveRideTab({
         originHub: hub,
         mainRider: {
           ...DEFAULT_PILOT_RIDE.mainRider,
+          name: currentUserName || DEFAULT_PILOT_RIDE.mainRider.name,
           destinationName: dest.name,
         },
         dest,
@@ -381,7 +415,7 @@ export default function ActiveRideTab({
             onClick={() => setIsSimControlsOpen((p) => !p)}
             className="w-full pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-slate-500 hover:text-slate-900 cursor-pointer"
           >
-            <span>Viva GPS &amp; Deviation Controls</span>
+            <span>GPS &amp; Route Guard Controls</span>
             {isSimControlsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
 
@@ -451,8 +485,8 @@ export default function ActiveRideTab({
         </button>
       </div>
 
-      {/* STAGE 1: Shared Ride Active */}
-      {stage === "shared-active" && (
+      {/* STAGE 1: Shared Ride Active (only when matched with a live co-rider) */}
+      {stage === "shared-active" && rider && (
         <div className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs space-y-3.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
@@ -506,7 +540,7 @@ export default function ActiveRideTab({
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
-                  onClick={() => handleSendQuickChip(t("chipGate1"), "Standing right beside pillar 4!")}
+                  onClick={() => handleSendQuickChip(t("chipGate1"), "On my way to the stand.")}
                   className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-semibold text-slate-700 flex items-center gap-1 cursor-pointer"
                 >
                   <span>{t("chipGate1")}</span>
@@ -514,7 +548,7 @@ export default function ActiveRideTab({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleSendQuickChip(t("chip2Mins"), "Holding the auto for you!")}
+                  onClick={() => handleSendQuickChip(t("chip2Mins"), "Noted, sharing pickup spot.")}
                   className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-semibold text-slate-700 flex items-center gap-1 cursor-pointer"
                 >
                   <span>{t("chip2Mins")}</span>
@@ -540,10 +574,12 @@ export default function ActiveRideTab({
           <div className="flex items-center justify-between">
             <div>
               <span className="text-[11px] font-bold text-[#F97316]">
-                Comfort Guardian Active • {handoverTimestamp}
+                {rider
+                  ? `Comfort Guardian Active • ${handoverTimestamp}`
+                  : "Live Route Guard • Broadcasting for Co-Riders"}
               </span>
               <h4 className="text-sm font-extrabold text-slate-900">
-                Final Solo Stretch to {dest.name}
+                {rider ? `Final Solo Stretch to ${dest.name}` : `En Route to ${dest.name}`}
               </h4>
             </div>
             <Navigation className="w-5 h-5 text-[#F97316]" />
@@ -571,6 +607,18 @@ export default function ActiveRideTab({
             onClick={() => {
               setIsSimulatingRide(false);
               updateCommuteSessionStatus(rideId, "completed");
+              if (currentUserId) {
+                try {
+                  const supabase = createClient();
+                  supabase
+                    .from("commute_sessions")
+                    .update({ status: "completed", ended_at: new Date().toISOString() })
+                    .eq("ride_id", rideId)
+                    .then(() => {});
+                } catch {
+                  // ignore
+                }
+              }
               setStage("home-safe");
               setShowRouteFeedbackModal(true);
             }}
@@ -591,7 +639,7 @@ export default function ActiveRideTab({
               {t("homeSafeCelebration")}
             </h3>
             <p className="text-xs text-slate-500 mt-1">
-              {hub.shortName} → {dest.name} • ₹{rider.sharedFare} split
+              {hub.shortName} → {dest.name} • ₹{effectiveFare} {rider ? "split" : "est."}
             </p>
           </div>
 
@@ -634,7 +682,7 @@ export default function ActiveRideTab({
               <ExternalLink className="w-3 h-3" />
             </Link>
             <button
-              onClick={() => setStage("shared-active")}
+              onClick={() => setStage(rider ? "shared-active" : "solo-guardian")}
               className="flex-1 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
             >
               {t("startNewRide")}
@@ -650,7 +698,7 @@ export default function ActiveRideTab({
             <div className="flex items-start justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-xl font-black text-slate-900">ड्राईवर को दिखाएं</h3>
-                <p className="text-xs text-slate-500">Fixed Meter Split • Zero Haggling</p>
+                <p className="text-xs text-slate-500">Fixed Meter Fare • Zero Haggling</p>
               </div>
               <button
                 onClick={() => setShowDriverCard(false)}
@@ -662,18 +710,26 @@ export default function ActiveRideTab({
 
             <div className="space-y-2 bg-white p-4 rounded-2xl border border-slate-200 text-xs font-bold">
               <div>📍 {hub.name}</div>
-              <div className="text-[#0D9488]">1️⃣ {rider.destinationName}</div>
-              <div className="text-[#F97316]">2️⃣ {dest.name}</div>
+              {rider ? (
+                <>
+                  <div className="text-[#0D9488]">1️⃣ {rider.destinationName}</div>
+                  <div className="text-[#F97316]">2️⃣ {dest.name}</div>
+                </>
+              ) : (
+                <div className="text-[#F97316]">🏁 {dest.name}</div>
+              )}
             </div>
 
             <div className="bg-[#0D9488] text-white p-4 rounded-2xl text-center space-y-1">
               <span className="text-[11px] uppercase font-bold opacity-85">Total Fare</span>
               <div className="text-3xl font-black flex items-center justify-center gap-1">
                 <IndianRupee className="w-6 h-6" />
-                <span>{rider.sharedFare * 2}</span>
+                <span>{rider ? rider.sharedFare * 2 : dest.estimatedSoloFare}</span>
               </div>
               <div className="text-xs font-bold opacity-95">
-                ₹{rider.sharedFare} + ₹{rider.sharedFare} = ₹{rider.sharedFare * 2}
+                {rider
+                  ? `₹${rider.sharedFare} + ₹${rider.sharedFare} = ₹${rider.sharedFare * 2}`
+                  : `Est. Meter Fare ₹${dest.estimatedSoloFare}`}
               </div>
             </div>
 
@@ -691,6 +747,7 @@ export default function ActiveRideTab({
         isOpen={showRouteFeedbackModal}
         segmentId={selectedRoute?.breakdown.matchedSegmentIds[0] || "seg-rkmp-main"}
         routeName={selectedRoute?.name || `${hub.shortName} → ${dest.name}`}
+        userId={currentUserId}
         onClose={() => setShowRouteFeedbackModal(false)}
       />
     </div>

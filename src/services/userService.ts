@@ -15,9 +15,9 @@ export function getActiveUserProfile(fallbackEmail?: string, fallbackName?: stri
 
   const created: DbUser = {
     id: `usr-${Date.now()}`,
-    name: fallbackName || "Aditi Rao",
-    phone: "+91 9826011223",
-    email: fallbackEmail || "aditi.rao@manit.ac.in",
+    name: fallbackName || "Verified Commuter",
+    phone: "",
+    email: fallbackEmail || "",
     verifiedStatus: "verified",
     livenessScore: 95,
     emergencyContacts: [],

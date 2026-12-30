@@ -16,12 +16,6 @@ export const DICTIONARY: Translations = {
 
   // Top Bar & Disclosures
   networkOnline: { en: "Network Online", hi: "नेटवर्क सक्रिय" },
-  pilotActive: { en: "Pilot Active", hi: "पायलट चालू" },
-  demoMode: { en: "Demo", hi: "डेमो" },
-  pilotDisclosure: {
-    en: "Live Pan-India Routing • Verified N=13 Commuter Pilot",
-    hi: "लाइव पैन-इंडिया रूटिंग • सत्यापित N=13 यात्री पायलट",
-  },
   landingPageLink: { en: "Landing Page", hi: "मुख्य पृष्ठ" },
   bhopalHub: { en: "Bhopal", hi: "भोपाल" },
   safeHavenBtn: { en: "Safe Havens", hi: "सेफ हेवन" },
@@ -193,22 +187,22 @@ export const DICTIONARY: Translations = {
   // Live Camera Face-AI & Auth
   loginTitle: { en: "Women-Safe Transit Community", hi: "महिला-सुरक्षित ट्रांजिट नेटवर्क" },
   loginSubtitle: {
-    en: "Exclusive verified community for women commuters in Bhopal.",
-    hi: "भोपाल की महिला यात्रियों के लिए विशेष सत्यापित कम्युनिटी।",
+    en: "Verified women-only last-mile commute community.",
+    hi: "सत्यापित महिला यात्रियों के लिए सुरक्षित अंतिम-मील कम्युनिटी।",
   },
   createAccountTab: { en: "Create Account", hi: "नया खाता बनाएं" },
   signInTab: { en: "Sign In", hi: "साइन इन" },
   fullNameLabel: { en: "Full Name", hi: "पूरा नाम" },
-  fullNamePlaceholder: { en: "e.g. Aditi Rao", hi: "उदा. अदिति राव" },
-  emailLabel: { en: "College / Work Email", hi: "कॉलेज / ऑफिस ईमेल" },
-  emailPlaceholder: { en: "e.g. aditi@manit.ac.in", hi: "उदा. aditi@manit.ac.in" },
+  fullNamePlaceholder: { en: "Enter your full name", hi: "अपना पूरा नाम दर्ज करें" },
+  emailLabel: { en: "Email Address", hi: "ईमेल पता" },
+  emailPlaceholder: { en: "name@example.com", hi: "name@example.com" },
   passwordLabel: { en: "Password", hi: "पासवर्ड" },
   passwordPlaceholder: { en: "Min 6 characters", hi: "कम से कम 6 अक्षर" },
-  continueToVerifyBtn: { en: "Proceed to Live Face Verification →", hi: "लाइव फेस वेरिफिकेशन के लिए आगे बढ़ें →" },
+  continueToVerifyBtn: { en: "Continue", hi: "आगे बढ़ें" },
   faceVerifyStepTitle: { en: "Live Front-Camera Verification", hi: "लाइव फ्रंट-कैमरा महिला सत्यापन" },
   faceVerifyStepDesc: {
-    en: "Client-side biometric check to guarantee our shared autos remain 100% women-only.",
-    hi: "ऑन-डिवाइस बायोमेट्रिक जांच जो साझा ऑटो में 100% केवल महिला यात्रियों की गारंटी देती है।",
+    en: "On-device biometric liveness verification for our women-only community.",
+    hi: "केवल महिला यात्रियों के समुदाय के लिए ऑन-डिवाइस बायोमेट्रिक लाइवनेस जांच।",
   },
   alignFace: { en: "Align your face in the circular frame", hi: "अपने चेहरे को सर्कल के बीच में रखें" },
   detectingLiveness: { en: "Detecting face & analyzing liveness...", hi: "चेहरा पहचान व सुरक्षा विश्लेषण जारी..." },
@@ -217,13 +211,12 @@ export const DICTIONARY: Translations = {
     en: "Exclusive Women-Only Network: SaheliMile is dedicated strictly to women commuters for collective safety. Male registration cannot be verified.",
     hi: "केवल महिलाओं के लिए नेटवर्क: सहेलीमाइल सुरक्षा कारणों से केवल महिला यात्रियों के लिए है। पुरुष पंजीकरण सत्यापित नहीं किया जा सकता।",
   },
-  judgeDemoBypass: { en: "No Camera / Judge Demo Access", hi: "कैमरा नहीं है? जज डेमो एक्सेस" },
   selfieVerified: { en: "Selfie Verified", hi: "सेल्फी सत्यापित" },
   logoutBtn: { en: "Log Out", hi: "लॉगआउट" },
   startCameraBtn: { en: "Enable Front Camera", hi: "फ्रंट कैमरा चालू करें" },
   cameraPermissionError: {
-    en: "Camera access denied or unavailable. You can use the Judge Demo Access below to evaluate.",
-    hi: "कैमरा अनुमति अस्वीकृत या अनुपलब्ध है। कृपया नीचे दिए गए डेमो एक्सेस का उपयोग करें।",
+    en: "Camera access denied or unavailable. Please allow camera permissions to complete verification.",
+    hi: "कैमरा अनुमति अस्वीकृत या अनुपलब्ध है। सत्यापन पूरा करने के लिए कैमरा अनुमति दें।",
   },
   blinkPrompt: {
     en: "Blink your eyes 3 times to verify live presence",
@@ -248,14 +241,6 @@ export const DICTIONARY: Translations = {
   faceDetectedVerifying: {
     en: "Face Detected • Analyzing...",
     hi: "चेहरा पहचाना गया • जांच जारी...",
-  },
-  verifyViaIdBtn: {
-    en: "Verify via College / Corporate ID (Demo Bypass)",
-    hi: "कॉलेज / ऑफिस ID से सत्यापित करें (डेमो बाईपास)",
-  },
-  lowLightBypassDesc: {
-    en: "Dark lighting or budget camera delay? Verify instantly via Institutional ID.",
-    hi: "कम रोशनी या कैमरा धीमा? कॉलेज/ऑफिस ID से तुरंत सत्यापित करें।",
   },
   exclusiveWomenNoticeShort: {
     en: "SaheliMile is exclusively verified for women commuters.",

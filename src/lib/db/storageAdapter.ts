@@ -5,32 +5,25 @@ const DB_STORAGE_KEY = "sahelimile_capstone_db_v1";
 export const SEEDED_DATABASE: DatabaseCollections = {
   users: [
     {
-      id: "usr-aditi-01",
-      name: "Aditi Rao",
-      phone: "+91 9826011223",
-      email: "aditi.rao@manit.ac.in",
+      id: "usr-commuter-01",
+      name: "Verified Commuter",
+      phone: "",
+      email: "",
       verifiedStatus: "verified",
       livenessScore: 96,
       emergencyContacts: [
         {
           id: "ec-1",
-          name: "Sunita Rao (Mom)",
-          relation: "Mother",
-          phone: "+919826011001",
-          notifyVia: "WhatsApp",
+          name: "National Women Helpline",
+          relation: "Emergency Authority",
+          phone: "1091",
+          notifyVia: "Call",
         },
         {
           id: "ec-2",
-          name: "Neha Rao (Sister)",
-          relation: "Sister",
-          phone: "+919425022002",
-          notifyVia: "SMS",
-        },
-        {
-          id: "ec-3",
-          name: "Women Helpline (MP/National)",
+          name: "Emergency Response Support",
           relation: "Emergency Authority",
-          phone: "1091",
+          phone: "112",
           notifyVia: "Call",
         },
       ],
@@ -40,7 +33,7 @@ export const SEEDED_DATABASE: DatabaseCollections = {
   verification_logs: [
     {
       sessionId: "ver-seed-01",
-      userId: "usr-aditi-01",
+      userId: "usr-commuter-01",
       challengeType: "blink",
       earThreshold: 0.24,
       peakEAR: 0.34,
@@ -52,7 +45,7 @@ export const SEEDED_DATABASE: DatabaseCollections = {
     },
     {
       sessionId: "ver-seed-02",
-      userId: "usr-aditi-01",
+      userId: "usr-commuter-01",
       challengeType: "head_turn_left",
       earThreshold: 0.24,
       peakEAR: 0.32,
@@ -183,8 +176,8 @@ export const SEEDED_DATABASE: DatabaseCollections = {
   commute_sessions: [
     {
       rideId: "pilot-ride-01",
-      userId: "usr-aditi-01",
-      matchedCoCommuters: ["Priya Sharma"],
+      userId: "usr-commuter-01",
+      matchedCoCommuters: [],
       source: {
         name: "Rani Kamalapati Railway Station (Gate 1)",
         coordinates: { lat: 23.2185, lng: 77.4398 },
@@ -204,7 +197,7 @@ export const SEEDED_DATABASE: DatabaseCollections = {
     {
       alertId: "alert-seed-01",
       rideId: "pilot-ride-01",
-      userId: "usr-aditi-01",
+      userId: "usr-commuter-01",
       triggerType: "ROUTE_DEVIATION",
       currentLat: 23.2119,
       currentLng: 77.4321,
@@ -218,7 +211,7 @@ export const SEEDED_DATABASE: DatabaseCollections = {
     {
       reportId: "rep-seed-01",
       segmentId: "seg-rkmp-main",
-      userId: "usr-aditi-01",
+      userId: "usr-commuter-01",
       tags: ["Well-lit", "CCTV present", "Safe patrol"],
       comment: "RPF help desk and bright LED streetlights right outside Gate 1.",
       rating: 5,

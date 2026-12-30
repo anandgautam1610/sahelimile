@@ -20,7 +20,9 @@ import {
   User,
   AtSign,
 } from "lucide-react";
-import { getStoredUser } from "@/lib/auth";
+import { getStoredUser, setStoredUser } from "@/lib/auth";
+import { createClient } from "@/utils/supabase/client";
+import { fetchUserProfile } from "@/lib/supabase/profiles";
 import { useLanguage } from "@/context/LanguageContext";
 
 export default function LandingPage() {
@@ -38,13 +40,55 @@ export default function LandingPage() {
   };
 
   useEffect(() => {
-    queueMicrotask(() => {
-      const user = getStoredUser();
-      if (user && user.verified) {
-        setIsVerified(true);
-        setUserName(user.name);
+    let active = true;
+    const stored = getStoredUser();
+    if (stored && stored.verified) {
+      queueMicrotask(() => {
+        if (active) {
+          setIsVerified(true);
+          setUserName(stored.name);
+        }
+      });
+    }
+
+    async function checkSupabaseSession() {
+      try {
+        const supabase = createClient();
+        const {
+          data: { user: authUser },
+        } = await supabase.auth.getUser();
+        if (!authUser || !active) return;
+        const profile = await fetchUserProfile(supabase, authUser.id);
+        if (!active) return;
+        if (profile?.is_verified === true) {
+          const displayName =
+            profile.full_name ||
+            authUser.email?.split("@")[0] ||
+            "Saheli Commuter";
+          setIsVerified(true);
+          setUserName(displayName);
+          setStoredUser({
+            id: authUser.id,
+            name: displayName,
+            email: profile.email || authUser.email || "",
+            phone: profile.phone || "",
+            organization: profile.organization || "",
+            gender: "female",
+            verified: true,
+            verifiedAt: profile.verified_at || new Date().toISOString(),
+            verificationMethod: "face-ai",
+            confidence: profile.liveness_score ?? undefined,
+          });
+        }
+      } catch {
+        // Ignore when offline or env placeholders are active
       }
-    });
+    }
+
+    checkSupabaseSession();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const primaryTarget = isVerified ? "/app" : "/login";
@@ -94,7 +138,7 @@ export default function LandingPage() {
           : "Exact road distance via OSRM, 50/50 fair meter split, 4-digit mutual Saheli PIN, and a large Hindi/English driver card that stops haggling.",
       icon: FileText,
       accentBg: "bg-emerald-50 text-emerald-700 border-emerald-200",
-      route: "/app?demo=true",
+      route: "/app",
     },
     {
       step: 4,
@@ -280,13 +324,6 @@ export default function LandingPage() {
                     <BookOpen className="w-4 h-4 text-[#0D9488]" />
                     <span>{language === "hi" ? "गाइड देखें" : "Product Tour"}</span>
                   </button>
-
-                  <Link
-                    href="/app?demo=true"
-                    className="text-xs font-bold text-[#F97316] hover:underline px-3 py-2"
-                  >
-                    {language === "hi" ? "डेमो चलाएं →" : "Try Live Demo →"}
-                  </Link>
                 </div>
               </div>
 
